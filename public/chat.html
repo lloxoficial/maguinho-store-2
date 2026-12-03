@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chat global - lojinha FF</title>
+<link rel="stylesheet" href="/pages.css">
+<style>
+.attach-bar{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.attach-btn{padding:8px 12px;border-radius:8px;border:1px solid #383941;background:#22242d;color:#fff;font-size:0.85rem;cursor:pointer}
+.attach-preview{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;padding:8px 10px;border-radius:8px;background:#1c1d24;border:1px solid #333;font-size:0.84rem}
+.attach-preview img{max-height:64px;max-width:90px;border-radius:6px;object-fit:cover}
+.attach-remove{background:none;border:none;color:#f87171;font-weight:700;cursor:pointer;font-size:0.9rem}
+.msg-img{display:block;max-width:240px;max-height:240px;border-radius:8px;margin-top:6px;object-fit:cover;cursor:pointer}
+.msg-file{display:inline-flex;align-items:center;gap:6px;margin-top:6px;padding:7px 11px;border-radius:8px;background:#232530;border:1px solid #3a3d4c;color:#93c5fd;text-decoration:none;font-size:0.86rem;word-break:break-all}
+</style>
+</head>
+<body class="page">
+<div class="wrap">
+<h1>Chat global</h1>
+<div id="gate" class="muted hidden">Entre na sua conta para participar do chat. <a href="/entrar.html">Entrar</a></div>
+<div id="chat" class="hidden">
+<div id="list" class="chat-list"></div>
+<form id="form" class="chat-form">
+<input id="text" maxlength="200" placeholder="Digite sua mensagem" autocomplete="off">
+<button class="btn" type="submit">Enviar</button>
+</form>
+<div class="attach-bar">
+<button type="button" class="attach-btn" id="pickPhoto">📷 Foto</button>
+<button type="button" class="attach-btn" id="pickFile">📎 Arquivo</button>
+<input type="file" id="photoInput" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
+<input type="file" id="fileInput" hidden>
+</div>
+<div id="previewBox" class="attach-preview hidden">
+<span id="previewInfo"></span>
+<button type="button" class="attach-remove" id="clearAttach">✕</button>
+</div>
+<p id="err" class="bad muted"></p>
+<p class="muted">Links não são permitidos. Seja respeitoso: mensagens ofensivas são apagadas e a conta pode ser banida.</p>
+</div>
+<p><a href="/">← Voltar para a loja</a></p>
+</div>
+
+<div id="ban" class="overlay hidden">
+<div class="modal">
+<h2 id="banTitle"></h2>
+<p>O usuário perderá a conta.</p>
+<div class="yn">
+<button id="banYes" type="button">SIM</button>
+<button id="banNo" type="button">NÃO</button>
+</div>
+</div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const BADGE = `<svg width="16" height="16" viewBox="0 0 24 24" role="img" aria-label="Verificado"><rect x="3" y="3" width="18" height="18" rx="5" fill="#1D9BF0"/><rect x="3" y="3" width="18" height="18" rx="5" fill="#1D9BF0" transform="rotate(30 12 12)"/><rect x="3" y="3" width="18" height="18" rx="5" fill="#1D9BF0" transform="rotate(60 12 12)"/><path d="M7.5 12.4 L10.6 15.4 L16.6 9" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+let me = null;
+let lastKey = "";
+let firstRender = true;
+let banTarget = null;
+let timer = null;
+let anexoAtual = null;
+
+function isImageUrl(url) {
+  if (!url) return false;
+  return /\.(jpe?g|png|webp|gif)(\?.*)?$/i.test(url);
+}
+
+function fileNameFromUrl(url) {
+  if (!url) return "Arquivo";
+  const clean = url.split("?")[0].split("/").pop() || "Arquivo";
+  return clean.replace(/^\d+-[a-f0-9]+-/, "") || clean;
+}
+
+function atualizarPreviewAnexo() {
+  const box = $("previewBox");
+  const info = $("previewInfo");
+  info.innerHTML = "";
+  if (!anexoAtual) {
+    box.classList.add("hidden");
+    return;
+  }
+  box.classList.remove("hidden");
+  if (anexoAtual.type && anexoAtual.type.startsWith("image/")) {
+    const thumb = document.createElement("img");
+    thumb.src = URL.createObjectURL(anexoAtual);
+    info.append(thumb);
+  }
+  const label = document.createElement("span");
+  const kb = Math.max(1, Math.round(anexoAtual.size / 1024));
+  label.textContent = " " + anexoAtual.name + " (" + kb + " KB)";
+  info.append(label);
+}
+
+$("pickPhoto").onclick = () => $("photoInput").click();
+$("pickFile").onclick = () => $("fileInput").click();
+
+$("photoInput").onchange = e => {
+  const f = e.target.files && e.target.files[0];
+  if (f) {
+    anexoAtual = f;
+    $("fileInput").value = "";
+    atualizarPreviewAnexo();
+  }
+};
+
+$("fileInput").onchange = e => {
+  const f = e.target.files && e.target.files[0];
+  if (f) {
+    anexoAtual = f;
+    $("photoInput").value = "";
+    atualizarPreviewAnexo();
+  }
+};
+
+$("clearAttach").onclick = () => {
+  anexoAtual = null;
+  $("photoInput").value = "";
+  $("fileInput").value = "";
+  atualizarPreviewAnexo();
+};
+
+async function api(url, options) {
+  let response;
+  try {
+    response = await fetch(url, options);
+  } catch (e) {
+    throw new Error("Sem conexão com o servidor.");
+  }
+  const text = await response.text();
+  let data = {};
+  try {
+    data = JSON.parse(text);
+  } catch (e) {
+    throw new Error("Resposta inesperada do servidor (" + response.status + ").");
+  }
+  if (!response.ok) {
+    const err = new Error((data.error || "Erro na operação.") + " [HTTP " + response.status + "]");
+    err.status = response.status;
+    throw err;
+  }
+  return data;
+}
+
+function crown(size, gold) {
+  const i = document.createElement("i");
+  i.className = "ico" + (gold ? " crown-gold" : "");
+  i.style.setProperty("--i", "url(/icons/crown.svg)");
+  i.style.width = size + "px";
+  i.style.height = size + "px";
+  if (!gold) i.style.color = "#E0A82E";
+  return i;
+}
+
+function renderTextWithAllowedLinks(container, text) {
+  const allowedHosts = [
+    "mediafire.com",
+    "discord.com",
+    "discord.gg",
+    "discordapp.com",
+    "youtube.com",
+    "youtu.be",
+    "instagram.com",
+    "whatsapp.com",
+    "wa.me"
+  ];
+  const regex = /(?:https?:\/\/|www\.)[^\s<]+|(?:[a-z0-9-]+\.)*(?:mediafire\.com|discord\.com|discord\.gg|discordapp\.com|youtube\.com|youtu\.be|instagram\.com|whatsapp\.com|wa\.me)(?:\/[^\s<]*)?/gi;
+  let lastIndex = 0;
+  let match;
+  while ((match = regex.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      container.append(document.createTextNode(text.slice(lastIndex, match.index)));
+    }
+    const raw = match[0];
+    const clean = raw.replace(/[),.;!?]+$/, "");
+    const trailing = raw.slice(clean.length);
+    const href = /^https?:\/\//i.test(clean) ? clean : "https://" + clean;
+    let isAllowed = false;
+    try {
+      const host = new URL(href).hostname.toLowerCase();
+      isAllowed = allowedHosts.some(d => host === d || host.endsWith("." + d));
+    } catch (_) {
+      isAllowed = false;
+    }
+    if (isAllowed) {
+      const a = document.createElement("a");
+      a.href = href;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      a.textContent = clean;
+      a.style.color = "#60a5fa";
+      a.style.textDecoration = "underline";
+      a.style.pointerEvents = "auto";
+      a.style.position = "relative";
+      a.style.zIndex = "2";
+      a.addEventListener("click", ev => {
+        ev.stopPropagation();
+      });
+      container.append(a);
+    } else {
+      container.append(document.createTextNode(clean));
+    }
+    if (trailing) {
+      container.append(document.createTextNode(trailing));
+    }
+    lastIndex = match.index + raw.length;
+  }
+  if (lastIndex < text.length) {
+    container.append(document.createTextNode(text.slice(lastIndex)));
+  }
+}
+
+function render(messages) {
+  const key = messages.map(m => m.id).join(",");
+  if (key === lastKey) return;
+  lastKey = key;
+
+  const list = $("list");
+  const atBottom = list.scrollTop + list.clientHeight >= list.scrollHeight - 40;
+  list.replaceChildren();
+
+  messages.forEach(m => {
+    const row = document.createElement("div");
+    row.className = "msg";
+
+    const who = document.createElement("span");
+    who.className = "who";
+    if (m.isOwner) who.append(crown(16, true));
+    else if (m.vip) who.append(crown(14, false));
+    const nick = document.createElement("span");
+    nick.textContent = m.nickname;
+    who.append(nick);
+    if (m.isOwner) {
+      const badge = document.createElement("span");
+      badge.innerHTML = BADGE;
+      who.append(badge);
+    }
+
+    const time = document.createElement("span");
+    time.className = "time";
+    time.textContent = new Date(m.at || m.created_at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+
+    row.append(who, time);
+
+    const conteudoTexto = m.text || m.message || "";
+    if (conteudoTexto) {
+      const textEl = document.createElement("div");
+      renderTextWithAllowedLinks(textEl, conteudoTexto);
+      row.append(textEl);
+    }
+
+    if (m.image_url) {
+      if (isImageUrl(m.image_url)) {
+        const img = document.createElement("img");
+        img.className = "msg-img";
+        img.src = m.image_url;
+        img.alt = "Imagem enviada no chat";
+        img.onclick = () => window.open(m.image_url, "_blank");
+        row.append(img);
+      } else {
+        const link = document.createElement("a");
+        link.className = "msg-file";
+        link.href = m.image_url;
+        link.download = fileNameFromUrl(m.image_url);
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = "📎 " + fileNameFromUrl(m.image_url);
+        row.append(link);
+      }
+    }
+
+    if (me && me.isOwner) {
+      const acts = document.createElement("div");
+      acts.className = "acts";
+      const del = document.createElement("button");
+      del.type = "button";
+      del.textContent = "Apagar";
+      del.onclick = async () => {
+        try {
+          await api("/api/chat/" + m.id, { method: "DELETE" });
+          await load();
+    if (/^\/ia(\s|$)/i.test(value)) {
+      setTimeout(() => { load().catch(() => {}); }, 1400);
+      setTimeout(() => { load().catch(() => {}); }, 3000);
+    }
+        } catch (e) {
+          $("err").textContent = e.message;
+        }
+      };
+      acts.append(del);
+
+      if (!m.isOwner) {
+        const ban = document.createElement("button");
+        ban.type = "button";
+        ban.textContent = "Banir";
+        ban.onclick = () => {
+          banTarget = m;
+          $("banTitle").textContent = "Banir usuário " + m.nickname + "?";
+          $("ban").classList.remove("hidden");
+        };
+        acts.append(ban);
+      }
+      row.append(acts);
+    }
+    row.style.cursor = "pointer";
+    row.addEventListener("click", (ev) => {
+      if (ev.target && ev.target.closest("button, a")) return;
+      const input = $("text");
+      if (!input) return;
+      const isAiMsg = /^🤖\s*IA:/i.test(String(m.text || "")) || String(m.nickname || "").toLowerCase() === "ia";
+      if (isAiMsg) {
+        const prefix = /^\/ia(\s|$)/i.test(input.value.trim()) ? "" : "/ia ";
+        input.value = prefix + (input.value ? input.value + " " : "");
+      } else if (m.nickname) {
+        const mention = "@" + m.nickname + " ";
+        if (!input.value.includes(mention)) {
+          input.value = (input.value ? input.value.trimEnd() + " " : "") + mention;
+        }
+      }
+      input.focus();
+    });
+    list.append(row);
+  });
+
+  if (atBottom || firstRender) list.scrollTop = list.scrollHeight;
+  firstRender = false;
+}
+
+async function load() {
+  try {
+    const data = await api("/api/chat");
+    await api("/api/chat/notifications/read", { method: "POST" }).catch(() => {});
+    api("/api/chat/notifications/read", { method: "POST" }).catch(() => {});
+    me = data.me;
+    $("gate").classList.add("hidden");
+    $("chat").classList.remove("hidden");
+    render(data.messages);
+  } catch (e) {
+    if (e.status === 401) {
+      $("chat").classList.add("hidden");
+      $("gate").classList.remove("hidden");
+      clearInterval(timer);
+    }
+  }
+}
+
+$("form").onsubmit = async event => {
+  event.preventDefault();
+  const value = $("text").value;
+  if (!String($("text").value || "").trim() && !anexoAtual) return;
+  $("err").textContent = "";
+  const prevAttachment = anexoAtual;
+  const prevPhotoVal = $("photoInput").value;
+  const prevFileVal = $("fileInput").value;
+  $("text").value = "";
+  anexoAtual = null;
+  $("photoInput").value = "";
+  $("fileInput").value = "";
+  atualizarPreviewAnexo();
+  try {
+    if (prevAttachment) {
+      const fd = new FormData();
+      fd.append("text", value);
+      fd.append("message", value);
+      fd.append("image", prevAttachment, prevAttachment.name || "anexo");
+      await api("/api/chat", {
+        method: "POST",
+        body: fd
+      });
+    } else {
+      await api("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: value })
+      });
+    }
+    await load();
+  } catch (e) {
+    $("text").value = value;
+    anexoAtual = prevAttachment;
+    $("photoInput").value = prevPhotoVal;
+    $("fileInput").value = prevFileVal;
+    atualizarPreviewAnexo();
+    $("err").textContent = e.message;
+  }
+};
+
+$("banNo").onclick = () => {
+  banTarget = null;
+  $("ban").classList.add("hidden");
+};
+
+$("banYes").onclick = async () => {
+  if (!banTarget) return;
+  const target = banTarget;
+  banTarget = null;
+  $("ban").classList.add("hidden");
+  try {
+    await api("/api/owner/ban", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userId: target.userId })
+    });
+    await load();
+  } catch (e) {
+    $("err").textContent = e.message;
+  }
+};
+
+load();
+timer = setInterval(load, 3000);
+</script>
+<script src="/studio-client.js"></script>
+</body>
+</html>

@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>lojinha FF</title>
+<link rel="stylesheet" href="style.css">
+
+<style>
+  .product { position: relative; }
+  .seller-bubble {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    width: 34px;
+    height: 34px;
+    border-radius: 999px;
+    padding: 0;
+    border: 2px solid #e6b52c;
+    background: #181818;
+    color: #fff;
+    cursor: pointer;
+    overflow: hidden;
+    margin-bottom: 6px;
+    align-self: flex-start;
+    flex-shrink: 0;
+  }
+  .seller-bubble img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .seller-bubble-fallback {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: #e6b52c;
+  }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <span><i class="ico" style="--i:url(/icons/check.svg);width:14px;height:14px;vertical-align:-2px"></i> Entrega digital</span>
+  <span>lojinha FF</span>
+</div>
+
+<header class="header">
+  <div class="brand"><i class="ico" style="--i:url(/icons/shopping-cart.svg)"></i> lojinha FF</div>
+  <div class="header-actions">
+    <button class="icon-button" aria-label="Minha conta" onclick="abrirPerfilTop()">
+      <i class="ico" style="--i:url(/icons/user.svg)"></i>
+    </button>
+    <button class="icon-button" aria-label="Menu" onclick="toggleMenu()">
+      <i class="ico" style="--i:url(/icons/menu.svg)"></i>
+    </button>
+  </div>
+</header>
+
+<nav id="menu" class="menu hidden">
+  <a href="#inicio">Início</a>
+  <a href="#catalogo">Produtos</a>
+  <a href="#suporte">Suporte</a>
+  <a href="/chat.html">Chat global <span id="chatMenuBadge" style="display:none;margin-left:6px;padding:1px 6px;border-radius:999px;background:#e11d48;color:#fff;font-size:11px;font-weight:700;">0</span></a>
+  <a href="/entrar.html">Entrar / Minha conta</a>
+</nav>
+
+<div class="search">
+  <input id="searchInput"
+    placeholder="Buscar recargas, produtos, serviços..."
+    oninput="filterProducts()">
+  <button aria-label="Buscar" onclick="filterProducts()">
+    <i class="ico" style="--i:url(/icons/search.svg)"></i>
+  </button>
+</div>
+
+<section class="hero" id="inicio">
+  <div class="hero-content">
+    <h1>SUA LOJA DIGITAL</h1>
+    <p>Encontre seus produtos favoritos em um só lugar.</p>
+    <div class="hero-buttons">
+      <button onclick="document.getElementById('catalogo').scrollIntoView({behavior:'smooth'})">
+        Ver produtos
+      </button>
+      <button class="secondary" onclick="showAll()">
+        Ver catálogo
+      </button>
+    </div>
+  </div>
+</section>
+
+<main id="catalogo">
+
+  <div class="section-title">
+    <span>▪ CATÁLOGO</span>
+    <h1>PRODUTOS</h1>
+    <p>Escolha o que precisa. O resto do fluxo é o mesmo.</p>
+  </div>
+
+  <div class="category-heading">
+    <div>
+      <h2>PRODUTOS DISPONÍVEIS</h2>
+      <p>Confira nossas ofertas</p>
+    </div>
+    <button onclick="showAll()">VER MAIS</button>
+  </div>
+
+  <div class="products" id="products">
+    <p>Carregando produtos...</p>
+  </div>
+
+  <p id="empty" class="empty hidden">Nenhum produto encontrado.</p>
+
+</main>
+
+<footer id="suporte">
+  <h3>lojinha FF</h3>
+  <p>Sua loja digital.</p>
+  <p>Atendimento e suporte em breve.</p>
+  <small>© 2026 lojinha FF</small>
+  <br><small>Por segurança, registramos o IP e o dispositivo de quem acessa o site.</small>
+</footer>
+
+<nav class="bottom-nav">
+  <a href="#inicio" class="active">
+    <i class="ico" style="--i:url(/icons/house.svg)"></i>Início
+  </a>
+  <a href="#catalogo">
+    <i class="ico" style="--i:url(/icons/store.svg)"></i>Loja
+  </a>
+  <a href="/chat.html" id="chatNavLink" style="position:relative;">
+    <i class="ico" style="--i:url(/icons/message-circle.svg)"></i>Chat
+  <span id="chatBadge" style="display:none;position:absolute;top:2px;right:10px;min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:#e11d48;color:#fff;font-size:11px;font-weight:700;line-height:16px;text-align:center;z-index:5;">0</span></a>
+  <a href="#suporte">
+    <i class="ico" style="--i:url(/icons/life-buoy.svg)"></i>Suporte
+  </a>
+  <a href="/entrar.html">
+    <i class="ico" style="--i:url(/icons/user.svg)"></i>Perfil
+  </a>
+</nav>
+
+<script>
+let allProducts = [];
+
+async function loadProducts() {
+  const container = document.getElementById("products");
+
+  try {
+    const response = await fetch("/api/products");
+    if (!response.ok) throw new Error();
+
+    allProducts = await response.json();
+    renderProducts(allProducts);
+  } catch(e) {
+    container.textContent = "Não foi possível carregar os produtos.";
+  }
+}
+
+function renderProducts(products) {
+  const container = document.getElementById("products");
+  const empty = document.getElementById("empty");
+
+  container.replaceChildren();
+
+  empty.classList.toggle("hidden", products.length > 0);
+
+  products.forEach(product => {
+    const card = document.createElement("article");
+    card.className = "product";
+
+    const image = document.createElement("div");
+    image.className = "product-image";
+
+    if (product.image) {
+      const img = document.createElement("img");
+      img.src = product.image;
+      img.alt = product.name;
+      image.append(img);
+    } else {
+      const ph = document.createElement("i");
+      ph.className = "ico";
+      ph.style.setProperty("--i", "url(/icons/package.svg)");
+      ph.style.width = "44px";
+      ph.style.height = "44px";
+      ph.style.color = "#777";
+      image.append(ph);
+    }
+
+    const name = document.createElement("h3");
+    name.textContent = product.name;
+
+    const price = document.createElement("p");
+    price.className = "price";
+    price.textContent = product.price;
+
+    const buy = document.createElement("button");
+    buy.className = "buy-button";
+    buy.textContent = "COMPRAR AGORA";
+    buy.onclick = () => {
+      fetch("/api/products/" + encodeURIComponent(product.id) + "/click", { method: "POST" }).catch(() => {});
+      window.open(product.buyUrl, "_blank", "noopener,noreferrer");
+    };
+
+    
+    const sellerInfo = product.seller || {};
+    const sellerId = sellerInfo.id || product.seller_id || "";
+    const sellerNick = sellerInfo.nickname || "Criador";
+    const sellerAvatar = sellerInfo.avatar || "";
+
+    const sellerBtn = document.createElement("button");
+    sellerBtn.type = "button";
+    sellerBtn.className = "seller-bubble";
+    sellerBtn.title = "Ver perfil de " + sellerNick;
+    sellerBtn.setAttribute("aria-label", "Ver perfil de " + sellerNick);
+
+    if (sellerAvatar) {
+      const sImg = document.createElement("img");
+      sImg.src = sellerAvatar;
+      sImg.alt = sellerNick;
+      sellerBtn.append(sImg);
+    } else {
+      const fb = document.createElement("span");
+      fb.className = "seller-bubble-fallback";
+      fb.textContent = String(sellerNick).trim().charAt(0).toUpperCase() || "U";
+      sellerBtn.append(fb);
+    }
+
+    sellerBtn.onclick = (ev) => {
+      ev.stopPropagation();
+      if (sellerId) {
+        location.href = "/account.html?user=" + encodeURIComponent(sellerId);
+      } else {
+        location.href = "/account.html";
+      }
+    };
+
+    card.append(sellerBtn, image, name, price, buy);
+  
+    container.append(card);
+  });
+}
+
+function filterProducts() {
+  const term = document.getElementById("searchInput")
+    .value.toLowerCase().trim();
+
+  renderProducts(allProducts.filter(p =>
+    p.name.toLowerCase().includes(term)
+  ));
+}
+
+function showAll() {
+  document.getElementById("searchInput").value = "";
+  renderProducts(allProducts);
+}
+
+function toggleMenu() {
+  document.getElementById("menu").classList.toggle("hidden");
+}
+
+loadProducts();
+</script>
+
+<script src="/studio-client.js"></script>
+
+<script>
+(function initChatBadgeSync(){
+  async function syncChatBadge(){
+    try {
+      const r = await fetch("/api/chat/notifications", { credentials: "same-origin" });
+      if (!r.ok) return;
+      const d = await r.json();
+      const n = Number(d && d.unread || 0);
+      ["chatBadge", "chatMenuBadge"].forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.textContent = n > 99 ? "99+" : String(n);
+        el.style.display = n > 0 ? "inline-block" : "none";
+      });
+    } catch (_) {}
+  }
+  syncChatBadge();
+  setInterval(syncChatBadge, 10000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) syncChatBadge();
+  });
+})();
+</script>
+</body>
+</html>
+
+<script>
+async function abrirPerfilTop() {
+  try {
+    const r = await fetch("/api/auth/me", { credentials: "include" });
+    if (r.ok) {
+      const d = await r.json();
+      if (d && (d.user || d.id || d.nickname)) {
+        location.href = "/account.html";
+        return;
+      }
+    }
+  } catch (_) {}
+  location.href = "/entrar.html";
+}
+</script>

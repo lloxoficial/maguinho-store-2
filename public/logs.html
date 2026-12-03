@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Logs - lojinha FF</title>
+<link rel="stylesheet" href="/pages.css">
+</head>
+<body class="page">
+<div class="wrap">
+<h1>Logs</h1>
+<div class="tabs">
+<a href="/entrar.html">Perfil</a>
+<a href="/info.html">Informações</a>
+<a href="/logs.html" class="on">Logs</a>
+</div>
+
+<div id="msg" class="muted">Carregando...</div>
+
+<div id="content" class="hidden">
+<button id="reload" class="btn" type="button">Atualizar</button>
+<p id="note" class="muted"></p>
+
+<div class="box">
+<h2>Acessos ao site (últimos 200)</h2>
+<div id="visits"></div>
+</div>
+
+<div class="box">
+<h2>Tentativas de login (últimas 100)</h2>
+<div id="logins"></div>
+</div>
+
+<p class="muted">Registros apagados automaticamente após 90 dias. Cada consulta a esta tela fica no registro de auditoria.</p>
+</div>
+
+<p><a href="/">← Voltar para a loja</a></p>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+
+async function api(url, options) {
+  let response;
+  try {
+    response = await fetch(url, options);
+  } catch (e) {
+    throw new Error("Sem conexão com o servidor.");
+  }
+  const text = await response.text();
+  let data = {};
+  try {
+    data = JSON.parse(text);
+  } catch (e) {
+    throw new Error("Resposta inesperada do servidor (" + response.status + ").");
+  }
+  if (!response.ok) {
+    const err = new Error(data.error || "Erro na operação.");
+    err.status = response.status;
+    throw err;
+  }
+  return data;
+}
+
+function fmt(iso) {
+  return new Date(iso).toLocaleString("pt-BR");
+}
+
+function line(text, cls) {
+  const el = document.createElement("div");
+  if (cls) el.className = cls;
+  el.textContent = text;
+  return el;
+}
+
+async function load() {
+  const data = await api("/api/owner/logs");
+
+  const localIps = ["127.0.0.1", "::1", "::ffff:127.0.0.1"];
+  const allLocal = data.visits.length > 0 && data.visits.every(v => localIps.includes(v.ip));
+  $("note").textContent = allLocal
+    ? "Todos os acessos estão vindo de 127.0.0.1 (acesso local). IPs reais só aparecem com o site na internet."
+    : "";
+
+  const visits = $("visits");
+  visits.replaceChildren();
+  if (!data.visits.length) visits.textContent = "Nenhum acesso registrado ainda.";
+  data.visits.forEach(v => {
+    const box = document.createElement("div");
+    box.className = "log";
+    box.append(line(fmt(v.at) + " • IP " + v.ip));
+    box.append(line(v.device + " • " + v.os + " • " + v.browser));
+    box.append(line("Página: " + v.path, "muted"));
+    visits.append(box);
+  });
+
+  const logins = $("logins");
+  logins.replaceChildren();
+  if (!data.logins.length) logins.textContent = "Nenhuma tentativa registrada ainda.";
+  data.logins.forEach(l => {
+    const box = document.createElement("div");
+    box.className = "log";
+    box.append(line(fmt(l.at) + " • IP " + l.ip));
+    box.append(line(
+      "Nick tentado: " + (l.nickname || "(vazio)") + " • " + (l.success ? "sucesso" : "falhou"),
+      l.success ? "ok" : "bad"
+    ));
+    logins.append(box);
+  });
+}
+
+(async () => {
+  try {
+    const me = await api("/api/auth/me");
+    if (!me.user.isOwner) {
+      $("msg").textContent = "Esta aba é só para o dono da loja.";
+      return;
+    }
+    $("msg").classList.add("hidden");
+    $("content").classList.remove("hidden");
+    $("reload").onclick = () => load().catch(e => { $("note").textContent = e.message; });
+    await load();
+  } catch (e) {
+    $("msg").textContent = e.status === 401
+      ? "Entre na sua conta para continuar. "
+      : e.message;
+    if (e.status === 401) {
+      const a = document.createElement("a");
+      a.href = "/entrar.html";
+      a.textContent = "Entrar";
+      $("msg").append(a);
+    }
+  }
+})();
+</script>
+<script src="/studio-client.js"></script>
+</body>
+</html>

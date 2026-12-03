@@ -1,0 +1,15 @@
+node_modules/
+storage/
+data/
+public/uploads/
+.bash_history
+*.log
+*.bak*
+cookies.txt
+jar.txt
+zphisher/
+BattleRoyale3D/
+ff_hs/
+ff_mod/
+backup_front_*/
+backup_maguinho*/

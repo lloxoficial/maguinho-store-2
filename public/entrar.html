@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Entrar - Maguinho Store</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0c0d10;color:#fff;font-family:Arial,sans-serif;padding:20px}
+.container{max-width:430px;margin:40px auto}
+.brand{text-align:center;color:#f3aa2e;font-size:27px;font-weight:bold}
+h1{text-align:center;margin-top:30px}
+.subtitle{text-align:center;color:#aaa;line-height:1.5}
+.card{background:#18191f;border:1px solid #333;border-radius:18px;padding:20px;margin-top:22px}
+label{display:block;margin-top:15px;font-size:14px}
+input[type=text],input[type=password]{width:100%;padding:14px;margin-top:7px;border:1px solid #383941;border-radius:9px;background:#25262c;color:#fff;font-size:16px}
+button{width:100%;padding:14px;margin-top:18px;border:0;border-radius:9px;background:#f3aa2e;color:#111;font-weight:bold;font-size:15px}
+button:disabled{opacity:.5}
+.types{display:flex;gap:10px;margin-top:7px}
+.type{flex:1;margin:0;background:#25262c;color:#fff;border:1px solid #383941;padding:12px 6px;font-size:14px}
+.type.on{border-color:#f3aa2e;color:#f3aa2e}
+.hint{font-size:13px;min-height:18px;margin:6px 0 0}
+.ok{color:#4cd37b}
+.bad{color:#ff6b6b}
+.message{text-align:center;color:#f3aa2e;font-size:14px;min-height:20px}
+.switch{text-align:center;color:#f3aa2e;cursor:pointer;margin-top:20px}
+.back{text-align:center;margin-top:25px}
+a{color:#f3aa2e;text-decoration:none}
+.hidden{display:none!important}
+.overlay{position:fixed;inset:0;background:#000c;display:flex;align-items:center;justify-content:center;padding:20px;z-index:10}
+.modal{background:#18191f;border:1px solid #a52a2a;border-radius:16px;padding:22px;max-width:360px;width:100%;text-align:center}
+.modal h2{color:#ff6b6b;margin:0 0 10px}
+.modal p{color:#ccc;line-height:1.5}
+.profile{text-align:center}
+.nick{display:inline-flex;align-items:center;gap:6px;font-size:22px;font-weight:bold}
+.tag{color:#aaa;margin:8px 0}
+.ico{display:inline-block;width:1em;height:1em;background-color:currentColor;-webkit-mask:var(--i) center/contain no-repeat;mask:var(--i) center/contain no-repeat}.crown-gold{background:linear-gradient(135deg,#fff1a8,#f2c230 35%,#b8860b 65%,#ffe58a)}</style>
+<link rel="stylesheet" href="/pages.css">
+</head>
+<body>
+<div class="container">
+
+<div class="brand"><i class="ico" style="--i:url(/icons/shopping-cart.svg)"></i> lojinha FF</div>
+
+<section id="auth">
+<h1 id="title">Bem-vindo!</h1>
+<p class="subtitle" id="subtitle">Entre com seu nickname e senha.</p>
+<div class="card">
+<form id="form">
+<label for="nick">Nickname</label>
+<input id="nick" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="30" required>
+<p class="hint" id="nickHint"></p>
+
+<div id="typeField" class="hidden">
+<label>Tipo de conta</label>
+<div class="types">
+<button type="button" class="type" data-role="buyer">Sou comprador</button>
+<button type="button" class="type" data-role="seller">Sou vendedor</button>
+</div>
+</div>
+
+<label for="password">Senha</label>
+<input id="password" type="password" autocomplete="current-password" maxlength="72" placeholder="Mínimo de 8 caracteres" required>
+
+<button id="submit" type="submit">ENTRAR</button>
+</form>
+<p class="message" id="message"></p>
+<p class="switch" id="switch">Ainda não tem conta? Criar conta</p>
+</div>
+</section>
+
+<section id="profile" class="hidden">
+<div class="tabs">
+<a href="/entrar.html" class="on">Perfil</a>
+<a href="/info.html">Informações</a>
+<a href="/logs.html" id="tabLogs" class="hidden">Logs</a>
+</div>
+<div class="card profile">
+<div id="crownBox"></div>
+<div class="nick"><span id="pNick"></span><span id="pBadge"></span></div>
+<div class="tag" id="pRole"></div>
+<div class="tag" id="pSince"></div>
+<button id="logoutBtn" type="button">SAIR DA CONTA</button>
+</div>
+</section>
+
+<div class="back"><a href="/">← Voltar para a loja</a></div>
+</div>
+
+<div id="blocked" class="overlay hidden">
+<div class="modal">
+<h2>NOME BLOQUEADO</h2>
+<p>Esse nickname não está disponível. Escolha outro nome de usuário.</p>
+<button id="blockedOk" type="button">ENTENDI</button>
+</div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+
+const OWNER_CROWN = `<i class="ico crown-gold" style="--i:url(/icons/crown.svg);width:56px;height:56px"></i>`;
+const VIP_CROWN = `<i class="ico" style="--i:url(/icons/crown.svg);width:28px;height:28px;color:#E0A82E"></i>`;
+const BADGE = `<svg width="22" height="22" viewBox="0 0 24 24" role="img" aria-label="Verificado"><rect x="3" y="3" width="18" height="18" rx="5" fill="#1D9BF0"/><rect x="3" y="3" width="18" height="18" rx="5" fill="#1D9BF0" transform="rotate(30 12 12)"/><rect x="3" y="3" width="18" height="18" rx="5" fill="#1D9BF0" transform="rotate(60 12 12)"/><path d="M7.5 12.4 L10.6 15.4 L16.6 9" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+let registering = false;
+let role = "";
+let checkTimer = null;
+let checkSeq = 0;
+
+async function api(url, options) {
+  let response;
+  try {
+    response = await fetch(url, options);
+  } catch (e) {
+    throw new Error("Sem conexão com o servidor.");
+  }
+  const text = await response.text();
+  let data = {};
+  try {
+    data = JSON.parse(text);
+  } catch (e) {
+    throw new Error("Resposta inesperada do servidor (" + response.status + "). Confira se o server2.js está rodando.");
+  }
+  if (!response.ok) {
+    const err = new Error(data.error || "Erro na operação.");
+    err.blocked = !!data.blocked;
+    throw err;
+  }
+  return data;
+}
+
+function showBlocked() {
+  $("blocked").classList.remove("hidden");
+}
+
+$("blockedOk").onclick = () => {
+  $("blocked").classList.add("hidden");
+  $("nick").focus();
+};
+
+function setMode(value) {
+  registering = value;
+  $("title").textContent = value ? "Criar conta" : "Bem-vindo!";
+  $("subtitle").textContent = value
+    ? "Escolha seu nickname e o tipo de conta."
+    : "Entre com seu nickname e senha.";
+  $("typeField").classList.toggle("hidden", !value);
+  $("nick").maxLength = value ? 11 : 30;
+  $("password").autocomplete = value ? "new-password" : "current-password";
+  $("submit").textContent = value ? "CRIAR MINHA CONTA" : "ENTRAR";
+  $("switch").textContent = value
+    ? "Já tem conta? Entrar"
+    : "Ainda não tem conta? Criar conta";
+  $("message").textContent = "";
+  $("nickHint").textContent = "";
+}
+
+$("switch").onclick = () => setMode(!registering);
+
+document.querySelectorAll(".type").forEach(btn => {
+  btn.onclick = () => {
+    role = btn.dataset.role;
+    document.querySelectorAll(".type").forEach(b => {
+      b.classList.toggle("on", b === btn);
+    });
+  };
+});
+
+$("nick").addEventListener("input", () => {
+  if (!registering) return;
+  clearTimeout(checkTimer);
+  const value = $("nick").value.trim();
+  const hint = $("nickHint");
+  if (!value) {
+    hint.textContent = "";
+    return;
+  }
+  checkTimer = setTimeout(async () => {
+    const seq = ++checkSeq;
+    try {
+      const data = await api("/api/auth/nick-check?nick=" + encodeURIComponent(value));
+      if (seq !== checkSeq) return;
+      if (data.ok) {
+        hint.textContent = "Nickname disponível";
+        hint.className = "hint ok";
+      } else {
+        hint.textContent = data.error;
+        hint.className = "hint bad";
+        if (data.blocked) showBlocked();
+      }
+    } catch (e) {
+      if (seq === checkSeq) hint.textContent = "";
+    }
+  }, 400);
+});
+
+function formatSince(user) {
+  if (user.isOwner && /^\d{4}-\d{2}-\d{2}$/.test(user.since)) {
+    const p = user.since.split("-");
+    return "Online desde " + p[2] + "/" + p[1] + "/" + p[0];
+  }
+  const d = new Date(user.since);
+  return "Membro desde " + d.toLocaleDateString("pt-BR") + " às " +
+    d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+}
+
+async function showProfile() {
+  try {
+    const data = await api("/api/auth/me");
+    const u = data.user;
+    $("auth").classList.add("hidden");
+    $("profile").classList.remove("hidden");
+    $("pNick").textContent = u.nickname || "(sem nickname)";
+    $("crownBox").innerHTML = u.isOwner ? OWNER_CROWN : (u.vip ? VIP_CROWN : "");
+    $("pBadge").innerHTML = u.isOwner ? BADGE : "";
+    $("tabLogs").classList.toggle("hidden", !u.isOwner);
+    const names = { owner: "Dono da loja", buyer: "Conta de comprador", seller: "Conta de vendedor" };
+    $("pRole").textContent = (names[u.role] || "Perfil incompleto") + (u.vip ? " • VIP" : "");
+    $("pSince").textContent = formatSince(u);
+  } catch (e) {
+    $("auth").classList.remove("hidden");
+    $("profile").classList.add("hidden");
+  }
+}
+
+$("form").onsubmit = async event => {
+  event.preventDefault();
+
+  if (registering && !role) {
+    $("message").textContent = "Escolha comprador ou vendedor.";
+    return;
+  }
+
+  $("submit").disabled = true;
+  $("message").textContent = "Aguarde...";
+
+  try {
+    if (registering) {
+      await api("/api/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          nickname: $("nick").value,
+          password: $("password").value,
+          role: role
+        })
+      });
+    } else {
+      await api("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          login: $("nick").value,
+          password: $("password").value
+        })
+      });
+    }
+    $("password").value = "";
+    $("message").textContent = "";
+    await showProfile();
+  } catch (e) {
+    $("message").textContent = e.message;
+    if (e.blocked) showBlocked();
+  } finally {
+    $("submit").disabled = false;
+  }
+};
+
+$("logoutBtn").onclick = async () => {
+  try {
+    await api("/api/auth/logout", { method: "POST" });
+  } catch (e) {}
+  setMode(false);
+  await showProfile();
+};
+
+showProfile();
+</script>
+<script src="/studio-client.js"></script>
+</body>
+</html>

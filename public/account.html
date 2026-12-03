@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Perfil - lojinha FF</title>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    :root {
+      --bg: #0b0b0e;
+      --card: #141419;
+      --border: #26262e;
+      --text: #f5f5f7;
+      --muted: #9ca3af;
+      --gold: #fbbf24;
+      --blue: #3b82f6;
+      --green: #22c55e;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: var(--bg); color: var(--text); padding-bottom: 72px; }
+
+    .top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      background: rgba(11, 11, 14, 0.94);
+      backdrop-filter: blur(10px);
+      z-index: 20;
+    }
+    .top-left { display: flex; align-items: center; gap: 10px; }
+    .top-nick { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 1.08rem; }
+    .crown-owner { color: var(--gold); fill: var(--gold); width: 18px; height: 18px; }
+    .icon-btn { background: none; border: none; color: var(--text); cursor: pointer; padding: 4px; display: inline-flex; align-items: center; }
+
+    .profile-header { padding: 16px; }
+    .profile-top-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+
+    .avatar-wrap { position: relative; flex-shrink: 0; cursor: pointer; }
+    .avatar-ring {
+      width: 86px;
+      height: 86px;
+      border-radius: 50%;
+      padding: 3px;
+      background: linear-gradient(45deg, #f09433, #e6683c, #dc2743, #cc2366, #bc1888);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .avatar-ring.owner-ring { background: linear-gradient(45deg, #fde047, #f59e0b, #b45309); }
+    .avatar-inner {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      border: 3px solid var(--bg);
+      background: #1c1c24;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--muted);
+    }
+    .avatar-inner { position: relative; }
+    .avatar-inner img { width: 100%; height: 100%; object-fit: cover; display: none; position: relative; z-index: 2; }
+    .avatar-inner img.has-img { display: block !important; }
+    .cam-badge {
+      position: absolute;
+      right: 0;
+      bottom: 0;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: var(--blue);
+      color: #fff;
+      border: 2px solid var(--bg);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .stats-row { display: flex; flex: 1; justify-content: space-around; text-align: center; }
+    .stat-item strong { display: block; font-size: 1.05rem; font-weight: 700; }
+    .stat-item span { font-size: 0.76rem; color: var(--muted); }
+
+    .bio-section { margin-top: 12px; }
+    .role-row { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
+    .badge {
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: #1f1f29;
+      color: var(--muted);
+    }
+    .badge.owner { background: rgba(251, 191, 36, 0.15); color: var(--gold); }
+    .badge.vip { background: rgba(59, 130, 246, 0.18); color: #93c5fd; }
+
+    .bio-box {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-top: 4px;
+    }
+    .bio-label { font-size: 0.7rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 4px; }
+    .bio-text {
+      font-size: 0.9rem;
+      line-height: 1.4;
+      white-space: pre-line;
+      word-break: break-word;
+      color: #f5f5f7;
+    }
+
+    .action-buttons { display: flex; gap: 8px; margin-top: 14px; }
+    .btn {
+      flex: 1;
+      padding: 9px 12px;
+      border-radius: 8px;
+      border: none;
+      font-weight: 600;
+      font-size: 0.85rem;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      background: #22222a;
+      color: var(--text);
+    }
+
+    .sync-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 16px;
+      font-size: 0.75rem;
+      color: var(--muted);
+      background: #101015;
+      border-top: 1px solid var(--border);
+    }
+    .sync-dot {
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--green);
+      margin-right: 6px;
+    }
+
+    .profile-tabs {
+      display: flex;
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+    }
+    .tab-btn {
+      flex: 1;
+      padding: 12px 0;
+      background: none;
+      border: none;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      border-bottom: 2px solid transparent;
+      cursor: pointer;
+    }
+    .tab-btn.active { color: var(--text); border-bottom-color: var(--text); }
+
+    .content-area { padding: 20px 14px 36px; min-height: 360px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 8px; row-gap: 18px; }
+    .prod-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 10px 14px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      min-height: 195px;
+    }
+    .prod-img {
+      width: 100%;
+      aspect-ratio: 4 / 5;
+      object-fit: cover;
+      border-radius: 7px;
+      margin-bottom: 10px;
+      background: #141414;
+      display: block;
+    }
+    .prod-title { font-size: 0.84rem; font-weight: 700; line-height: 1.3; margin-bottom: 6px; word-break: break-word; }
+    .prod-price { font-size: 0.86rem; font-weight: 700; color: #86efac; margin-top: auto; padding-top: 8px; }
+
+    .empty-box {
+      text-align: center;
+      padding: 72px 20px;
+      min-height: 260px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+
+    .modal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.82);
+      z-index: 50;
+      align-items: flex-end;
+    }
+    .modal.open { display: flex; }
+    .modal-content {
+      width: 100%;
+      background: var(--card);
+      border-top-left-radius: 18px;
+      border-top-right-radius: 18px;
+      padding: 20px 16px 28px;
+      border-top: 1px solid var(--border);
+    }
+    .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+    .edit-avatar-box { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-bottom: 16px; }
+    .edit-avatar-preview {
+      width: 86px;
+      height: 86px;
+      border-radius: 50%;
+      border: 2px solid var(--border);
+      background: #1c1c24;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .edit-avatar-preview img { width: 100%; height: 100%; object-fit: cover; display: none; }
+    .edit-avatar-preview img.has-img { display: block; }
+    .change-photo-label { color: var(--blue); font-size: 0.88rem; font-weight: 600; cursor: pointer; }
+    textarea {
+      width: 100%;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      color: var(--text);
+      padding: 10px;
+      font-size: 0.9rem;
+      resize: none;
+      height: 86px;
+    }
+    .char-count { text-align: right; font-size: 0.75rem; color: var(--muted); margin-top: 4px; margin-bottom: 14px; }
+    .status-msg { font-size: 0.82rem; color: #f87171; margin-bottom: 10px; min-height: 18px; }
+  </style>
+</head>
+<body>
+
+  <header class="top-bar">
+    <div class="top-left">
+      <button class="icon-btn" onclick="location.href='/'" title="Voltar para a loja">
+        <i data-lucide="arrow-left" style="width:20px;height:20px;"></i>
+      </button>
+      <div class="top-nick">
+        <span id="topNickname">Carregando...</span>
+        <i data-lucide="crown" id="ownerCrown" class="crown-owner" style="display:none;"></i>
+      </div>
+    </div>
+    <button class="icon-btn" onclick="location.href='/entrar.html'" title="Trocar conta / Entrar">
+      <i data-lucide="log-in" style="width:20px;height:20px;"></i>
+    </button>
+  </header>
+
+  <section class="profile-header">
+    <div class="profile-top-row">
+      <div class="avatar-wrap" onclick="abrirModalEditar()">
+        <div class="avatar-ring" id="avatarRing">
+          <div class="avatar-inner">
+            <img id="profileAvatar" alt="Foto de perfil" />
+            <i data-lucide="user" id="defaultAvatarIcon" style="width:36px;height:36px;"></i>
+          </div>
+        </div>
+        <div class="cam-badge"><i data-lucide="camera" style="width:14px;height:14px;"></i></div>
+      </div>
+
+      <div class="stats-row">
+        <div class="stat-item"><strong id="statProdutos">0</strong><span>Produtos</span></div>
+        <div class="stat-item"><strong>999.999</strong><span>Amigos</span></div>
+        <div class="stat-item"><strong id="statReputacao">100%</strong><span>Reputação</span></div>
+      </div>
+    </div>
+
+    <div class="bio-section">
+      <div class="role-row">
+        <span class="badge" id="roleBadge">Membro</span>
+        <span class="badge vip" id="vipBadge" style="display:none;">VIP</span>
+        <span class="badge">Perfil privado</span>
+      </div>
+      <div class="bio-box">
+        <div class="bio-label">Bio</div>
+        <p class="bio-text" id="profileBio">Sem bio ainda.</p>
+      </div>
+    </div>
+
+    <div class="action-buttons" id="ownActions">
+      <button class="btn" onclick="abrirModalEditar()">Editar perfil</button>
+    </div>
+  </section>
+
+  <div class="sync-bar">
+    <span><span class="sync-dot"></span>Sincronizado em tempo real</span>
+    <span id="syncStatus">Atualizando...</span>
+  </div>
+
+  <nav class="profile-tabs">
+    <button class="tab-btn active" id="tabProdutos" onclick="trocarAba('produtos')">
+      <i data-lucide="grid" style="width:16px;height:16px;"></i> Produtos
+    </button>
+    <button class="tab-btn" id="tabAvaliacoes" onclick="trocarAba('avaliacoes')">
+      <i data-lucide="shield-check" style="width:16px;height:16px;"></i> Reputação
+    </button>
+  </nav>
+
+  <main class="content-area" id="contentArea"></main>
+
+  <div class="modal" id="editModal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <button style="background:none;border:none;color:var(--muted);font-size:0.95rem;" onclick="fecharModalEditar()">Cancelar</button>
+        <strong>Editar perfil</strong>
+        <button id="btnSalvar" style="background:none;border:none;color:var(--blue);font-weight:700;font-size:0.95rem;" onclick="salvarPerfil()">Concluir</button>
+      </div>
+
+      <div class="edit-avatar-box">
+        <label class="edit-avatar-preview" for="avatarInput">
+          <img id="previewAvatar" alt="Preview" />
+          <i data-lucide="user" id="previewDefaultIcon" style="width:36px;height:36px;"></i>
+        </label>
+        <label class="change-photo-label" for="avatarInput">Escolher foto do celular</label>
+        <input type="file" id="avatarInput" accept="image/jpeg,image/png,image/webp" style="display:none;" onchange="previewFoto(event)" />
+      </div>
+
+      <div class="status-msg" id="statusMsg"></div>
+      <textarea id="bioInput" maxlength="150" placeholder="Escreva sua bio (até 150 caracteres)..." oninput="atualizarContador()"></textarea>
+      <div class="char-count"><span id="charCount">0</span>/150</div>
+    </div>
+  </div>
+
+  <script>
+    lucide.createIcons();
+    let arquivoSelecionado = null;
+    let abaAtual = "produtos";
+    let produtosCache = [];
+
+    function normalizarUrlAvatar(url) {
+      if (!url || typeof url !== "string") return "";
+      const limpo = url.trim();
+      if (!limpo) return "";
+      if (limpo.startsWith("http://") || limpo.startsWith("https://") || limpo.startsWith("blob:")) return limpo;
+      return limpo.startsWith("/") ? limpo : "/" + limpo;
+    }
+
+    function setImg(imgEl, iconEl, url) {
+      if (!imgEl) return;
+      const pronta = normalizarUrlAvatar(url);
+      if (!pronta) {
+        imgEl.removeAttribute("src");
+        imgEl.style.display = "none";
+        imgEl.classList.remove("has-img");
+        if (iconEl) iconEl.style.display = "";
+        return;
+      }
+
+      const sep = pronta.includes("?") ? "&" : "?";
+      const srcFinal = pronta.startsWith("blob:") ? pronta : `${pronta}${sep}v=${Date.now()}`;
+
+      const mostrar = () => {
+        imgEl.style.display = "block";
+        imgEl.classList.add("has-img");
+        if (iconEl) iconEl.style.display = "none";
+      };
+
+      const esconder = () => {
+        imgEl.style.display = "none";
+        imgEl.classList.remove("has-img");
+        if (iconEl) iconEl.style.display = "";
+      };
+
+      imgEl.onload = mostrar;
+      imgEl.onerror = esconder;
+      imgEl.src = srcFinal;
+      if (imgEl.complete && imgEl.naturalWidth > 0) mostrar();
+    }
+
+        let perfilAlvoId = null;
+    let perfilProprio = true;
+
+    function obterIdUsuarioDaUrl() {
+      const params = new URLSearchParams(window.location.search || "");
+      return (params.get("user") || params.get("id") || params.get("seller") || "").trim();
+    }
+
+    async function carregarPerfil() {
+      const requestedId = obterIdUsuarioDaUrl();
+      let meUser = null;
+
+      try {
+        const meRes = await fetch("/api/auth/me", { credentials: "include" });
+        if (meRes.ok) {
+          const meData = await meRes.json();
+          meUser = meData.user || meData || null;
+        }
+      } catch (_) {}
+
+      let u = null;
+      let viewProducts = null;
+
+      if (requestedId) {
+        perfilAlvoId = requestedId;
+        perfilProprio = Boolean(meUser && String(meUser.id) === String(requestedId));
+
+        try {
+          const pvRes = await fetch("/api/profile/view?id=" + encodeURIComponent(requestedId), { credentials: "include" });
+          if (pvRes.ok) {
+            const pvData = await pvRes.json();
+            u = pvData.user || null;
+            if (Array.isArray(pvData.products)) viewProducts = pvData.products;
+            if (typeof pvData.isOwnProfile === "boolean") perfilProprio = pvData.isOwnProfile;
+          }
+        } catch (_) {}
+
+        if (!u) {
+          try {
+            const uRes = await fetch("/api/users/" + encodeURIComponent(requestedId), { credentials: "include" });
+            if (uRes.ok) {
+              const uData = await uRes.json();
+              u = uData.user || uData;
+            }
+          } catch (_) {}
+        }
+
+        if (!u) {
+          if (meUser && meUser.id) {
+            u = meUser;
+            perfilAlvoId = meUser.id;
+            perfilProprio = true;
+          } else {
+            location.href = "/entrar.html";
+            return;
+          }
+        }
+      } else {
+        if (!meUser || !meUser.id) {
+          location.href = "/entrar.html";
+          return;
+        }
+        u = meUser;
+        perfilAlvoId = meUser.id;
+        perfilProprio = true;
+        try {
+          const uRes = await fetch("/api/users/" + encodeURIComponent(u.id), { credentials: "include" });
+          if (uRes.ok) {
+            const uData = await uRes.json();
+            u = { ...u, ...(uData.user || uData) };
+          }
+        } catch (_) {}
+      }
+
+      const nick = u.nickname || u.nick || u.username || "Usuário";
+      document.getElementById("topNickname").textContent = nick;
+      document.getElementById("profileBio").textContent = (u.bio && String(u.bio).trim()) ? u.bio : "Sem bio ainda.";
+      const bioInput = document.getElementById("bioInput");
+      if (bioInput) {
+        bioInput.value = u.bio || "";
+        atualizarContador();
+      }
+
+      const ownActions = document.getElementById("ownActions");
+      if (ownActions) ownActions.style.display = perfilProprio ? "" : "none";
+      const camBadge = document.querySelector(".cam-badge");
+      if (camBadge) camBadge.style.display = perfilProprio ? "" : "none";
+      const avatarWrap = document.querySelector(".avatar-wrap");
+      if (avatarWrap) avatarWrap.style.cursor = perfilProprio ? "pointer" : "default";
+
+      const avatarUrl = u.avatar || u.avatar_url || u.photo || "";
+      setImg(
+        document.getElementById("profileAvatar"),
+        document.getElementById("defaultAvatarIcon"),
+        avatarUrl
+      );
+      setImg(
+        document.getElementById("previewAvatar"),
+        document.getElementById("previewDefaultIcon"),
+        avatarUrl
+      );
+
+      if (u.isOwner || String(u.role || "").toLowerCase() === "owner") {
+        document.getElementById("ownerCrown").style.display = "inline-block";
+        document.getElementById("avatarRing").classList.add("owner-ring");
+        const rb = document.getElementById("roleBadge");
+        rb.textContent = "DONO • LOJINHA FF";
+        rb.classList.add("owner");
+      } else {
+        document.getElementById("roleBadge").textContent = u.role || "Membro";
+      }
+
+      if (u.vip) {
+        document.getElementById("vipBadge").style.display = "inline-block";
+      }
+
+      if (Array.isArray(viewProducts)) {
+        produtosCache = viewProducts;
+        document.getElementById("statProdutos").textContent = produtosCache.length;
+        if (abaAtual === "produtos") renderizarConteudo();
+      }
+    }
+
+    async function sincronizarProdutos() {
+      try {
+        const res = await fetch("/api/products", { credentials: "include" });
+        if (!res.ok) return;
+        const data = await res.json();
+        const lista = Array.isArray(data) ? data : (data.products || data.items || []);
+        produtosCache = lista;
+        document.getElementById("statProdutos").textContent = lista.length;
+        const agora = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        document.getElementById("syncStatus").textContent = `Sincronizado às ${agora}`;
+        if (abaAtual === "produtos") renderizarConteudo();
+      } catch (_) {
+        document.getElementById("syncStatus").textContent = "Aguardando API";
+      }
+    }
+
+    function trocarAba(aba) {
+      abaAtual = aba;
+      document.getElementById("tabProdutos").classList.toggle("active", aba === "produtos");
+      document.getElementById("tabAvaliacoes").classList.toggle("active", aba === "avaliacoes");
+      renderizarConteudo();
+    }
+
+    function renderizarConteudo() {
+      const area = document.getElementById("contentArea");
+      if (abaAtual === "avaliacoes") {
+        area.innerHTML = `<div class="empty-box"><i data-lucide="shield-check" style="width:30px;height:30px;margin-bottom:8px;opacity:0.6;"></i><p>Perfil privado • Nenhuma informação exposta.</p></div>`;
+        lucide.createIcons();
+        return;
+      }
+
+      if (!produtosCache.length) {
+        area.innerHTML = `<div class="empty-box"><i data-lucide="shopping-bag" style="width:30px;height:30px;margin-bottom:8px;opacity:0.6;"></i><p>Nenhum produto na loja agora.</p></div>`;
+        lucide.createIcons();
+        return;
+      }
+
+      area.innerHTML = `<div class="grid-3">${produtosCache.map((p) => {
+        const nome = (p.name || p.title || "Produto").trim();
+        const imgSrc = p.image ? String(p.image).trim() : "";
+        let precoFmt = "";
+        if (p.price != null && String(p.price).trim() !== "") {
+          const rawStr = String(p.price).trim();
+          const cleaned = rawStr.replace(/[^\d,.-]/g, "").replace(",", ".");
+          const num = Number(cleaned);
+          precoFmt = (!Number.isNaN(num) && cleaned !== "")
+            ? "R$ " + num.toFixed(2).replace(".", ",")
+            : rawStr;
+        }
+        const imgHtml = imgSrc
+          ? `<img class="prod-img" src="${escapeHtml(imgSrc)}" alt="${escapeHtml(nome)}" loading="lazy">`
+          : `<div class="prod-img" style="display:flex;align-items:center;justify-content:center;opacity:0.45;"><i data-lucide="package" style="width:22px;height:22px;"></i></div>`;
+        return `
+          <div class="prod-card">
+            ${imgHtml}
+            <div class="prod-title">${escapeHtml(nome)}</div>
+            <div class="prod-price">${escapeHtml(precoFmt)}</div>
+          </div>
+        `;
+      }).join("")}</div>`;
+      if (window.lucide && typeof window.lucide.createIcons === "function") {
+        window.lucide.createIcons();
+      }
+    }
+
+    function abrirModalEditar() {
+      if (!perfilProprio) return;
+      document.getElementById("statusMsg").textContent = "";
+      document.getElementById("editModal").classList.add("open");
+    }
+
+    function fecharModalEditar() {
+      document.getElementById("editModal").classList.remove("open");
+      arquivoSelecionado = null;
+      document.getElementById("avatarInput").value = "";
+    }
+
+    function previewFoto(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      if (file.size > 2 * 1024 * 1024) {
+        document.getElementById("statusMsg").textContent = "A foto deve ter no máximo 2 MB.";
+        return;
+      }
+      document.getElementById("statusMsg").textContent = "";
+      arquivoSelecionado = file;
+      setImg(
+        document.getElementById("previewAvatar"),
+        document.getElementById("previewDefaultIcon"),
+        URL.createObjectURL(file)
+      );
+    }
+
+    function atualizarContador() {
+      document.getElementById("charCount").textContent = document.getElementById("bioInput").value.length;
+    }
+
+    async function salvarPerfil() {
+      const btn = document.getElementById("btnSalvar");
+      const status = document.getElementById("statusMsg");
+      btn.disabled = true;
+      status.textContent = "";
+
+      try {
+        const bio = document.getElementById("bioInput").value;
+        const rBio = await fetch("/api/profile/bio", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ bio })
+        });
+        const dBio = await rBio.json();
+        if (!rBio.ok) throw new Error(dBio.error || "Erro ao salvar bio.");
+
+        if (arquivoSelecionado) {
+          const fd = new FormData();
+          fd.append("avatar", arquivoSelecionado);
+          const rAv = await fetch("/api/profile/avatar", {
+            method: "POST",
+            credentials: "include",
+            body: fd
+          });
+          const dAv = await rAv.json();
+          if (!rAv.ok) throw new Error(dAv.error || "Erro ao enviar foto.");
+        }
+
+        fecharModalEditar();
+        await carregarPerfil();
+      } catch (err) {
+        status.textContent = err.message;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function escapeHtml(str) {
+      return str
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    carregarPerfil();
+    sincronizarProdutos();
+    setInterval(sincronizarProdutos, 5000);
+  </script>
+<script src="/studio-client.js"></script>
+</body>
+</html>

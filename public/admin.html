@@ -1,0 +1,401 @@
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maguinho Store - Administração</title>
+
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;background:#090909;color:#fff;
+ font-family:Arial,sans-serif;padding:20px;
+}
+.container{max-width:850px;margin:auto}
+h1{color:#e6b52c;margin-bottom:5px}
+.subtitle{color:#999;margin-top:0}
+.card{
+ background:#171717;border:1px solid #333;
+ padding:17px;border-radius:14px;margin:15px 0;
+}
+input{
+ width:100%;padding:13px;margin:7px 0;
+ background:#252525;color:white;
+ border:1px solid #444;border-radius:8px;
+ outline:none;
+}
+input:focus{border-color:#e6b52c}
+button{
+ border:0;border-radius:8px;padding:12px 16px;
+ background:#e6b52c;color:#111;
+ font-weight:bold;cursor:pointer;margin:5px 3px;
+}
+button:active{opacity:.7}
+.danger{background:#a52a2a;color:white}
+.secondary{background:#333;color:white}
+.hidden{display:none!important}
+.header{
+ display:flex;justify-content:space-between;
+ align-items:center;flex-wrap:wrap;gap:10px;
+}
+.product{
+ background:#191919;border:1px solid #333;
+ border-radius:13px;padding:14px;margin:12px 0;
+}
+.product-top{
+ display:flex;align-items:center;gap:13px;
+}
+.product img{
+ width:90px;height:90px;object-fit:contain;
+ background:#252525;border-radius:9px;
+}
+.product-info{flex:1;min-width:0}
+.product-info h3{margin:0 0 8px;overflow-wrap:anywhere}
+.price{color:#e6b52c;font-weight:bold}
+.icon-btn{
+ width:42px;height:42px;padding:0;
+ font-size:20px;flex-shrink:0;
+}
+.actions{margin-top:12px;display:flex;flex-wrap:wrap}
+.modal{
+ position:fixed;inset:0;background:#000c;
+ display:flex;align-items:center;justify-content:center;
+ padding:15px;z-index:10;
+}
+.modal-content{
+ width:100%;max-width:480px;
+ max-height:90vh;overflow-y:auto;
+ background:#181818;border:1px solid #444;
+ border-radius:15px;padding:20px;
+}
+.modal-content h2{color:#e6b52c}
+.preview{
+ max-width:150px;max-height:120px;
+ object-fit:contain;display:block;margin:10px 0;
+}
+small{color:#aaa}
+.status{color:#e6b52c;min-height:20px}
+.empty{text-align:center;color:#888;padding:30px}
+</style>
+</head>
+
+<body>
+<div class="container">
+
+<header class="header">
+ <div>
+  <h1>MAGUINHO STORE</h1>
+  <p class="subtitle">Painel administrativo</p>
+ </div>
+ <span>⚡ ADMIN</span>
+</header>
+
+<section id="login" class="card">
+ <h2>Entrar no painel</h2>
+ <input id="password" type="password"
+ placeholder="Senha de administrador">
+ <button onclick="login()">ENTRAR</button>
+ <p id="loginMessage" class="status"></p>
+</section>
+
+<section id="dashboard" class="hidden">
+
+ <div class="card">
+  <h2>📦 Novo produto</h2>
+  <input id="name" placeholder="Nome do produto">
+  <input id="price" placeholder="Preço (ex: R$ 19,90)">
+  <input id="buyUrl" placeholder="Link de compra (https://...)">
+  <button onclick="addProduct()">+ CADASTRAR PRODUTO</button>
+  <p id="message" class="status"></p>
+ </div>
+
+ <div class="header">
+  <h2>Seus produtos</h2>
+  <button class="secondary" onclick="loadProducts()">↻ ATUALIZAR</button>
+ </div>
+
+ <div id="products">
+  <p class="empty">Carregando produtos...</p>
+ </div>
+
+ <button class="danger" onclick="logout()">SAIR DO PAINEL</button>
+</section>
+
+</div>
+
+<!-- MODAL DE EDIÇÃO -->
+<div id="editModal" class="modal hidden">
+ <div class="modal-content">
+  <div class="header">
+   <h2>✏️ Editar produto</h2>
+   <button class="danger" onclick="closeEdit()">✕</button>
+  </div>
+
+  <input id="editId" type="hidden">
+  <label>Nome</label>
+  <input id="editName" placeholder="Nome do produto">
+
+  <label>Preço</label>
+  <input id="editPrice" placeholder="Preço">
+
+  <label>Link de compra</label>
+  <input id="editUrl" placeholder="https://...">
+
+  <button onclick="saveEdit()">SALVAR ALTERAÇÕES</button>
+
+  <hr style="border-color:#333;margin:18px 0">
+
+  <h3>📷 Foto do produto</h3>
+  <img id="editPreview" class="preview hidden" alt="Foto atual">
+  <input id="editFile" type="file" accept="image/jpeg,image/png,image/webp,image/gif">
+  <button onclick="uploadImage()">ENVIAR FOTO</button>
+
+  <p id="editMessage" class="status"></p>
+  <button class="secondary" onclick="closeEdit()">FECHAR</button>
+ </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+
+async function api(url, options={}) {
+ const response = await fetch(url, options);
+ let data={};
+ try { data=await response.json(); } catch(e) {}
+ if(!response.ok) throw new Error(data.error || "Erro na operação");
+ return data;
+}
+
+async function checkLogin(){
+ try{
+  const data=await api("/api/me");
+  $("login").classList.toggle("hidden",!!data.admin);
+  $("dashboard").classList.toggle("hidden",!data.admin);
+  if(data.admin) await loadProducts();
+ }catch(e){
+  $("login").classList.remove("hidden");
+  $("dashboard").classList.add("hidden");
+ }
+}
+
+async function login(){
+ try{
+  await api("/api/login",{
+   method:"POST",
+   headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({password:$("password").value})
+  });
+  $("password").value="";
+  $("loginMessage").textContent="";
+  await checkLogin();
+ }catch(e){
+  $("loginMessage").textContent=e.message;
+ }
+}
+
+async function logout(){
+ try{
+  await api("/api/logout",{method:"POST"});
+  closeEdit();
+  await checkLogin();
+ }catch(e){alert(e.message)}
+}
+
+async function addProduct(){
+ const name=$("name").value.trim();
+ const price=$("price").value.trim();
+ const buyUrl=$("buyUrl").value.trim();
+
+ if(!name || !price || !buyUrl){
+  $("message").textContent="Preencha todos os campos.";
+  return;
+ }
+
+ try{
+  await api("/api/products",{
+   method:"POST",
+   headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({name,price,buyUrl})
+  });
+
+  $("name").value="";
+  $("price").value="";
+  $("buyUrl").value="";
+  $("message").textContent="Produto cadastrado com sucesso!";
+  await loadProducts();
+ }catch(e){
+  $("message").textContent=e.message;
+ }
+}
+
+async function loadProducts(){
+ const container=$("products");
+
+ try{
+  const products=await api("/api/products");
+  container.replaceChildren();
+
+  if(!products.length){
+   container.innerHTML='<p class="empty">Nenhum produto cadastrado ainda.</p>';
+   return;
+  }
+
+  products.forEach(p=>{
+   const card=document.createElement("div");
+   card.className="product";
+
+   const top=document.createElement("div");
+   top.className="product-top";
+
+   const img=document.createElement("img");
+   img.src=p.image || "";
+   img.alt="Foto do produto";
+   img.hidden=!p.image;
+
+   const info=document.createElement("div");
+   info.className="product-info";
+
+   const title=document.createElement("h3");
+   title.textContent=p.name;
+
+   const price=document.createElement("div");
+   price.className="price";
+   price.textContent=p.price;
+
+   const edit=document.createElement("button");
+   edit.className="icon-btn";
+   edit.title="Editar produto";
+   edit.textContent="✏️";
+   edit.onclick=()=>openEdit(p);
+
+   info.append(title,price);
+   top.append(img,info,edit);
+
+   const actions=document.createElement("div");
+   actions.className="actions";
+
+   const editButton=document.createElement("button");
+   editButton.textContent="EDITAR";
+   editButton.onclick=()=>openEdit(p);
+
+   const deleteButton=document.createElement("button");
+   deleteButton.className="danger";
+   deleteButton.textContent="EXCLUIR";
+   deleteButton.onclick=()=>deleteProduct(p);
+
+   actions.append(editButton,deleteButton);
+   card.append(top,actions);
+   container.append(card);
+  });
+
+ }catch(e){
+  container.textContent="Erro ao carregar produtos: "+e.message;
+ }
+}
+
+function openEdit(p){
+ $("editId").value=p.id;
+ $("editName").value=p.name;
+ $("editPrice").value=p.price;
+ $("editUrl").value=p.buyUrl;
+ $("editFile").value="";
+ $("editMessage").textContent="";
+
+ const preview=$("editPreview");
+ preview.src=p.image || "";
+ preview.classList.toggle("hidden",!p.image);
+
+ $("editModal").classList.remove("hidden");
+}
+
+function closeEdit(){
+ $("editModal").classList.add("hidden");
+}
+
+async function saveEdit(){
+ const id=$("editId").value;
+
+ try{
+  await api("/api/products/"+encodeURIComponent(id),{
+   method:"PUT",
+   headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({
+    name:$("editName").value.trim(),
+    price:$("editPrice").value.trim(),
+    buyUrl:$("editUrl").value.trim()
+   })
+  });
+
+  $("editMessage").textContent="Produto atualizado!";
+  await loadProducts();
+
+ }catch(e){
+  $("editMessage").textContent=e.message;
+ }
+}
+
+async function uploadImage(){
+ const id=$("editId").value;
+ const file=$("editFile").files[0];
+
+ if(!file){
+  $("editMessage").textContent="Selecione uma imagem primeiro.";
+  return;
+ }
+
+ if(file.size>5*1024*1024){
+  $("editMessage").textContent="A imagem deve ter no máximo 5 MB.";
+  return;
+ }
+
+ const form=new FormData();
+ form.append("image",file);
+
+ try{
+  const product=await api(
+   "/api/products/"+encodeURIComponent(id)+"/image",
+   {method:"POST",body:form}
+  );
+
+  $("editMessage").textContent="Foto enviada com sucesso!";
+  $("editPreview").src=product.image;
+  $("editPreview").classList.remove("hidden");
+  $("editFile").value="";
+  await loadProducts();
+
+ }catch(e){
+  $("editMessage").textContent=e.message;
+ }
+}
+
+async function deleteProduct(p){
+ if(!confirm('Deseja realmente excluir "'+p.name+'"?')) return;
+
+ try{
+  await api("/api/products/"+encodeURIComponent(p.id),{
+   method:"DELETE"
+  });
+
+  if($("editId").value===p.id) closeEdit();
+
+  await loadProducts();
+ }catch(e){
+  alert(e.message);
+ }
+}
+
+$("editModal").addEventListener("click",e=>{
+ if(e.target===$("editModal")) closeEdit();
+});
+
+$("password").addEventListener("keydown",e=>{
+ if(e.key==="Enter") login();
+});
+
+checkLogin();
+</script>
+<script src="/studio-client.js"></script>
+</body>
+</html>
+

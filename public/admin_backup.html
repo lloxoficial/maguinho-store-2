@@ -1,0 +1,213 @@
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin - Maguinho Store</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:20px;background:#090909;color:white;font-family:Arial}
+.container{max-width:650px;margin:auto}
+h1{color:#e6b52c}
+.card{background:#191919;padding:16px;border:1px solid #333;border-radius:12px;margin:15px 0}
+input{width:100%;padding:12px;margin:7px 0;background:#292929;color:white;border:1px solid #444;border-radius:7px}
+button{padding:12px;border:0;border-radius:7px;background:#e6b52c;font-weight:bold;margin:5px 0;cursor:pointer}
+.danger{background:#a52a2a;color:white}
+img{max-width:130px;max-height:100px;object-fit:contain}
+.hidden{display:none}
+small{color:#aaa}
+</style>
+</head>
+<body>
+<div class="container">
+
+<h1>MAGUINHO STORE</h1>
+<p>Painel exclusivo do administrador</p>
+
+<section id="login" class="card">
+<h2>Entrar no painel</h2>
+<input id="password" type="password" placeholder="Senha de administrador">
+<button onclick="login()">ENTRAR</button>
+<p id="loginMessage"></p>
+</section>
+
+<section id="dashboard" class="hidden">
+<div class="card">
+<h2>Adicionar produto</h2>
+<input id="name" placeholder="Nome do produto">
+<input id="price" placeholder="Preço (ex: R$ 19,90)">
+<input id="buyUrl" placeholder="Link do botão comprar (https://...)">
+<button onclick="addProduct()">ADICIONAR PRODUTO</button>
+<p id="message"></p>
+</div>
+
+<h2>Gerenciar produtos</h2>
+<div id="products"></div>
+
+<button class="danger" onclick="logout()">SAIR DO PAINEL</button>
+</section>
+
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+
+async function api(url, options={}) {
+  const response = await fetch(url, options);
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "Erro");
+  return data;
+}
+
+async function checkLogin() {
+  try {
+    const data = await api("/api/me");
+    $("login").classList.toggle("hidden", data.admin);
+    $("dashboard").classList.toggle("hidden", !data.admin);
+    if(data.admin) loadProducts();
+  } catch(e) {
+    $("login").classList.remove("hidden");
+  }
+}
+
+async function login() {
+  try {
+    await api("/api/login", {
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({password:$("password").value})
+    });
+    $("password").value="";
+    $("loginMessage").textContent="";
+    checkLogin();
+  } catch(e) {
+    $("loginMessage").textContent=e.message;
+  }
+}
+
+async function logout() {
+  await api("/api/logout",{method:"POST"});
+  checkLogin();
+}
+
+async function addProduct() {
+  try {
+    await api("/api/products", {
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({
+        name:$("name").value,
+        price:$("price").value,
+        buyUrl:$("buyUrl").value
+      })
+    });
+    $("name").value="";
+    $("price").value="";
+    $("buyUrl").value="";
+    $("message").textContent="Produto adicionado!";
+    loadProducts();
+  } catch(e) {
+    $("message").textContent=e.message;
+  }
+}
+
+async function loadProducts() {
+  const products = await api("/api/products");
+  const container = $("products");
+  container.replaceChildren();
+
+  products.forEach(p => {
+    const card = document.createElement("div");
+    card.className="card";
+
+    const title = document.createElement("h3");
+    title.textContent=p.name;
+
+    const image = document.createElement("img");
+    image.src=p.image || "";
+    image.alt="Foto do produto";
+    image.hidden=!p.image;
+
+    const name = document.createElement("input");
+    name.value=p.name;
+    name.placeholder="Nome";
+
+    const price = document.createElement("input");
+    price.value=p.price;
+    price.placeholder="Preço";
+
+    const link = document.createElement("input");
+    link.value=p.buyUrl;
+    link.placeholder="Link de compra";
+
+    const save = document.createElement("button");
+    save.textContent="SALVAR ALTERAÇÕES";
+    save.onclick=async()=>{
+      try {
+        await api("/api/products/"+p.id,{
+          method:"PUT",
+          headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({
+            name:name.value,
+            price:price.value,
+            buyUrl:link.value
+          })
+        });
+        alert("Produto atualizado!");
+        loadProducts();
+      } catch(e) { alert(e.message); }
+    };
+
+    const file = document.createElement("input");
+file.type = "file";
+file.accept = "image/*";
+file.style.display = "block";
+file.style.width = "100%";
+file.style.margin = "12px 0";
+file.style.color = "white";
+
+    const upload = document.createElement("button");
+    upload.textContent="ENVIAR FOTO";
+    upload.onclick = async () => {
+  if (!file.files || !file.files[0]) {
+    file.click();
+    return;
+  }
+
+  const form = new FormData();
+  form.append("image", file.files[0]);
+
+  try {
+    await api("/api/products/" + p.id + "/image", {
+      method: "POST",
+      body: form
+    });
+
+    alert("Foto enviada com sucesso!");
+    loadProducts();
+  } catch(e) {
+    alert(e.message);
+  }
+};
+
+    const del = document.createElement("button");
+    del.textContent="EXCLUIR PRODUTO";
+    del.className="danger";
+    del.onclick=async()=>{
+      if(!confirm("Excluir este produto?")) return;
+      await api("/api/products/"+p.id,{method:"DELETE"});
+      loadProducts();
+    };
+
+    card.append(title,image,name,price,link,save,file,upload,del);
+    container.append(card);
+  });
+}
+
+checkLogin();
+</script>
+<script src="/studio-client.js"></script>
+</body>
+</html>
+
