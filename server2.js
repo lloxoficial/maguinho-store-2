@@ -50,36 +50,48 @@ const DUMMY_HASH = bcrypt.hashSync("senha-falsa-para-timing", 12);
 
 class SqliteStore extends session.Store {
   get(sid, cb) {
-    try {
-      const r = db.prepare("SELECT data, expires_at FROM sessions WHERE sid = ?").get(sid);
-      if (!r) return cb(null, null);
-      if (r.expires_at < Date.now()) return this.destroy(sid, () => cb(null, null));
-      cb(null, JSON.parse(r.data));
-    } catch (e) { cb(e); }
+    (async () => {
+      try {
+        const r = await db.prepare("SELECT data, expires_at FROM sessions WHERE sid = ?").get(sid);
+        if (!r) return cb(null, null);
+        if (Number(r.expires_at) < Date.now()) return this.destroy(sid, () => cb(null, null));
+        cb(null, JSON.parse(r.data));
+      } catch (e) {
+        cb(e);
+      }
+    })();
   }
   set(sid, sess, cb) {
-    try {
-      const exp = sess.cookie && sess.cookie.expires
-        ? new Date(sess.cookie.expires).getTime()
-        : Date.now() + SESSION_MS;
-      db.prepare(
-        "INSERT INTO sessions (sid, data, expires_at) VALUES (?, ?, ?) " +
-        "ON CONFLICT(sid) DO UPDATE SET data = excluded.data, expires_at = excluded.expires_at"
-      ).run(sid, JSON.stringify(sess), exp);
-      if (cb) cb(null);
-    } catch (e) { if (cb) cb(e); }
+    (async () => {
+      try {
+        const exp = sess.cookie && sess.cookie.expires
+          ? new Date(sess.cookie.expires).getTime()
+          : Date.now() + SESSION_MS;
+        await db.prepare(
+          "INSERT INTO sessions (sid, data, expires_at) VALUES (?, ?, ?) " +
+          "ON CONFLICT(sid) DO UPDATE SET data = excluded.data, expires_at = excluded.expires_at"
+        ).run(sid, JSON.stringify(sess), exp);
+        if (cb) cb(null);
+      } catch (e) {
+        if (cb) cb(e);
+      }
+    })();
   }
   touch(sid, sess, cb) { this.set(sid, sess, cb); }
   destroy(sid, cb) {
-    try {
-      db.prepare("DELETE FROM sessions WHERE sid = ?").run(sid);
-      if (cb) cb(null);
-    } catch (e) { if (cb) cb(e); }
+    (async () => {
+      try {
+        await db.prepare("DELETE FROM sessions WHERE sid = ?").run(sid);
+        if (cb) cb(null);
+      } catch (e) {
+        if (cb) cb(e);
+      }
+    })();
   }
 }
 
 setInterval(() => {
-  db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(Date.now());
+  db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(Date.now()).catch(() => {});
 }, 60 * 60 * 1000).unref();
 
 const app = express();
@@ -129,7 +141,6 @@ function securityGuardMiddleware(req, res, next) {
   const ip = req.clientIp || getClientIp(req) || "unknown";
   const now = Date.now();
 
-  // Rate limit geral por IP (janela de 10s; mais folgado para não atrapalhar uso normal)
   const windowMs = 10 * 1000;
   const maxReq = 90;
   const hits = (rateBucket.get(ip) || []).filter(t => now - t < windowMs);
@@ -144,7 +155,6 @@ function securityGuardMiddleware(req, res, next) {
     ? JSON.stringify(req.body).slice(0, 600)
     : "";
 
-  // Bloqueio de padrões óbvios de ataque: aviso especial apenas em alteração ou acesso à conta
   const isChatPost = req.method === "POST" && /^\/api\/chat\b/i.test(targetUrl);
   const isAccountOrMutationAttempt =
     /^\/api\/auth\b/i.test(targetUrl) ||
@@ -173,7 +183,6 @@ function securityGuardMiddleware(req, res, next) {
     return res.status(403).json({ error: "Requisição bloqueada por política de segurança." });
   }
 
-  // Consulta assíncrona à IA apenas quando há sinal suspeito (ex.: URL incomum ou erro 401/403 repetido)
   res.on("finish", () => {
     if (res.statusCode === 401 || res.statusCode === 403) {
       const lastScan = aiScanCooldown.get(ip) || 0;
@@ -211,7 +220,6 @@ function securityGuardMiddleware(req, res, next) {
   next();
 }
 app.use(securityGuardMiddleware);
-
 
 app.use(express.static(path.join(__dirname, "public")));
 app.use(express.json({ limit: "100kb" }));
@@ -257,14 +265,18 @@ function publicUser(u) {
 }
 
 app.use(async (req, res, next) => {
-  req.user = null;
-  const id = req.session && req.session.userId;
-  if (id) {
-    const u = db.prepare("SELECT * FROM users WHERE id = ?").get(id);
-    if (u && !u.banned) req.user = u;
-    else await destroySession(req);
+  try {
+    req.user = null;
+    const id = req.session && req.session.userId;
+    if (id) {
+      const u = await db.prepare("SELECT * FROM users WHERE id = ?").get(id);
+      if (u && !u.banned) req.user = u;
+      else await destroySession(req);
+    }
+    next();
+  } catch (e) {
+    next(e);
   }
-  next();
 });
 
 function requireUser(req, res, next) {
@@ -276,80 +288,90 @@ function checkPassword(pw) {
   return pw.length >= 8 && Buffer.byteLength(pw, "utf8") <= 72;
 }
 
-app.get("/api/auth/nick-check", (req, res) => {
-  const check = validateClientNick(req.query.nick);
-  if (!check.ok) {
-    return res.json({ ok: false, blocked: !!check.blocked, error: check.error });
+app.get("/api/auth/nick-check", async (req, res, next) => {
+  try {
+    const check = validateClientNick(req.query.nick);
+    if (!check.ok) {
+      return res.json({ ok: false, blocked: !!check.blocked, error: check.error });
+    }
+    const dup = await db.prepare("SELECT 1 AS x FROM users WHERE nickname = ?").get(check.nick);
+    if (dup) return res.json({ ok: false, error: "Esse nickname já está em uso." });
+    res.json({ ok: true });
+  } catch (e) {
+    next(e);
   }
-  const dup = db.prepare("SELECT 1 AS x FROM users WHERE nickname = ?").get(check.nick);
-  if (dup) return res.json({ ok: false, error: "Esse nickname já está em uso." });
-  res.json({ ok: true });
 });
 
-app.post("/api/auth/register", async (req, res) => {
-  const body = req.body || {};
-  const check = validateClientNick(body.nickname);
-
-  if (!check.ok) {
-    return res.status(400).json({ error: check.error, blocked: !!check.blocked });
-  }
-  if (!["buyer", "seller"].includes(body.role)) {
-    return res.status(400).json({ error: "Escolha conta de comprador ou vendedor." });
-  }
-  const pw = String(body.password || "");
-  if (!checkPassword(pw)) {
-    return res.status(400).json({ error: "A senha deve ter de 8 a 72 caracteres." });
-  }
-  if (db.prepare("SELECT 1 AS x FROM users WHERE nickname = ?").get(check.nick)) {
-    return res.status(409).json({ error: "Esse nickname já está em uso." });
-  }
-
-  const id = crypto.randomUUID();
-  const hash = await bcrypt.hash(pw, 12);
-
+app.post("/api/auth/register", async (req, res, next) => {
   try {
-    db.prepare(
-      "INSERT INTO users (id, nickname, name, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?, ?)"
-    ).run(id, check.nick, check.nick, hash, body.role, nowIso());
-  } catch (e) {
-    if (String(e.message).includes("UNIQUE")) {
+    const body = req.body || {};
+    const check = validateClientNick(body.nickname);
+
+    if (!check.ok) {
+      return res.status(400).json({ error: check.error, blocked: !!check.blocked });
+    }
+    if (!["buyer", "seller"].includes(body.role)) {
+      return res.status(400).json({ error: "Escolha conta de comprador ou vendedor." });
+    }
+    const pw = String(body.password || "");
+    if (!checkPassword(pw)) {
+      return res.status(400).json({ error: "A senha deve ter de 8 a 72 caracteres." });
+    }
+    if (await db.prepare("SELECT 1 AS x FROM users WHERE nickname = ?").get(check.nick)) {
       return res.status(409).json({ error: "Esse nickname já está em uso." });
     }
-    throw e;
-  }
 
-  await regenerate(req);
-  req.session.userId = id;
-  const u = db.prepare("SELECT * FROM users WHERE id = ?").get(id);
-  res.status(201).json({ user: publicUser(u) });
+    const id = crypto.randomUUID();
+    const hash = await bcrypt.hash(pw, 12);
+
+    try {
+      await db.prepare(
+        "INSERT INTO users (id, nickname, name, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?, ?)"
+      ).run(id, check.nick, check.nick, hash, body.role, nowIso());
+    } catch (e) {
+      if (String(e.message).includes("UNIQUE")) {
+        return res.status(409).json({ error: "Esse nickname já está em uso." });
+      }
+      throw e;
+    }
+
+    await regenerate(req);
+    req.session.userId = id;
+    const u = await db.prepare("SELECT * FROM users WHERE id = ?").get(id);
+    res.status(201).json({ user: publicUser(u) });
+  } catch (e) {
+    next(e);
+  }
 });
 
-app.post("/api/auth/login", async (req, res) => {
-  const body = req.body || {};
-  const login = String(body.login || "").trim().slice(0, 254);
-  const pw = String(body.password || "");
+app.post("/api/auth/login", async (req, res, next) => {
+  try {
+    const body = req.body || {};
+    const login = String(body.login || "").trim().slice(0, 254);
+    const pw = String(body.password || "");
+    if (!login || !pw || pw.length > 128) {
+      return res.status(400).json({ error: "Informe nickname e senha." });
+    }
 
-  if (!login || !pw || pw.length > 128) {
-    return res.status(400).json({ error: "Informe nickname e senha." });
+    const u = await db.prepare("SELECT * FROM users WHERE nickname = ?").get(login);
+    const ok = await bcrypt.compare(pw, u ? u.password_hash : DUMMY_HASH);
+    const success = (u && ok) ? 1 : 0;
+
+    await db.prepare("INSERT INTO login_attempts (nickname, ip, success, at) VALUES (?, ?, ?, ?)")
+      .run(login.slice(0, 60), String(req.ip || ""), success, nowIso());
+
+    if (!success) return res.status(401).json({ error: "Nickname ou senha incorretos." });
+    if (u.banned) return res.status(403).json({ error: "Esta conta foi banida." });
+
+    await db.prepare("UPDATE users SET last_login_at = ? WHERE id = ?").run(nowIso(), u.id);
+
+    await regenerate(req);
+    req.session.userId = u.id;
+    const fresh = await db.prepare("SELECT * FROM users WHERE id = ?").get(u.id);
+    res.json({ user: publicUser(fresh) });
+  } catch (e) {
+    next(e);
   }
-
-  const u = db.prepare("SELECT * FROM users WHERE nickname = ?")
-    .get(login);
-  const ok = await bcrypt.compare(pw, u ? u.password_hash : DUMMY_HASH);
-  const success = (u && ok) ? 1 : 0;
-
-  db.prepare("INSERT INTO login_attempts (nickname, ip, success, at) VALUES (?, ?, ?, ?)")
-    .run(login.slice(0, 60), String(req.ip || ""), success, nowIso());
-
-  if (!success) return res.status(401).json({ error: "Nickname ou senha incorretos." });
-  if (u.banned) return res.status(403).json({ error: "Esta conta foi banida." });
-
-  db.prepare("UPDATE users SET last_login_at = ? WHERE id = ?").run(nowIso(), u.id);
-
-  await regenerate(req);
-  req.session.userId = u.id;
-  const fresh = db.prepare("SELECT * FROM users WHERE id = ?").get(u.id);
-  res.json({ user: publicUser(fresh) });
 });
 
 app.get("/api/auth/me", (req, res) => {
@@ -357,256 +379,165 @@ app.get("/api/auth/me", (req, res) => {
   res.json({ user: publicUser(req.user) });
 });
 
-app.post("/api/auth/logout", async (req, res) => {
-  await destroySession(req);
-  res.clearCookie("maguinho.sid");
-  res.json({ success: true });
+app.post("/api/auth/logout", async (req, res, next) => {
+  try {
+    await destroySession(req);
+    res.clearCookie("maguinho.sid");
+    res.json({ success: true });
+  } catch (e) {
+    next(e);
+  }
 });
 
-app.post("/api/auth/complete-profile", requireUser, (req, res) => {
-  const u = req.user;
-  const body = req.body || {};
+app.post("/api/auth/complete-profile", requireUser, async (req, res, next) => {
+  try {
+    const u = req.user;
+    const body = req.body || {};
 
-  if (u.nickname && u.role) {
-    return res.status(400).json({ error: "Seu perfil já está completo." });
-  }
-
-  let nick = u.nickname;
-  if (!nick) {
-    const check = validateClientNick(body.nickname);
-    if (!check.ok) {
-      return res.status(400).json({ error: check.error, blocked: !!check.blocked });
+    if (u.nickname && u.role) {
+      return res.status(400).json({ error: "Seu perfil já está completo." });
     }
-    if (db.prepare("SELECT 1 AS x FROM users WHERE nickname = ?").get(check.nick)) {
-      return res.status(409).json({ error: "Esse nickname já está em uso." });
-    }
-    nick = check.nick;
-  }
 
-  let role = u.role;
-  if (!role) {
-    if (!["buyer", "seller"].includes(body.role)) {
-      return res.status(400).json({ error: "Escolha conta de comprador ou vendedor." });
+    let nick = u.nickname;
+    if (!nick) {
+      const check = validateClientNick(body.nickname);
+      if (!check.ok) {
+        return res.status(400).json({ error: check.error, blocked: !!check.blocked });
+      }
+      if (await db.prepare("SELECT 1 AS x FROM users WHERE nickname = ?").get(check.nick)) {
+        return res.status(409).json({ error: "Esse nickname já está em uso." });
+      }
+      nick = check.nick;
     }
-    role = body.role;
-  }
 
-  db.prepare("UPDATE users SET nickname = ?, role = ? WHERE id = ?").run(nick, role, u.id);
-  const fresh = db.prepare("SELECT * FROM users WHERE id = ?").get(u.id);
-  res.json({ user: publicUser(fresh) });
+    let role = u.role;
+    if (!role) {
+      if (!["buyer", "seller"].includes(body.role)) {
+        return res.status(400).json({ error: "Escolha conta de comprador ou vendedor." });
+      }
+      role = body.role;
+    }
+
+    await db.prepare("UPDATE users SET nickname = ?, role = ? WHERE id = ?").run(nick, role, u.id);
+    const fresh = await db.prepare("SELECT * FROM users WHERE id = ?").get(u.id);
+    res.json({ user: publicUser(fresh) });
+  } catch (e) {
+    next(e);
+  }
 });
 
-app.get("/api/products", (req, res) => {
-  const rows = db.prepare(`
-    SELECT p.id, p.name, p.price, p.buy_url, p.image, p.published_at,
-           u.id AS seller_id, u.nickname AS seller_nick, u.role AS seller_role, u.avatar AS seller_avatar
-    FROM products p
-    LEFT JOIN users u ON u.id = p.seller_id
-    WHERE p.status = 'published' AND (u.id IS NULL OR u.banned = 0)
-    ORDER BY p.published_at DESC
-  `).all();
+app.get("/api/products", async (req, res, next) => {
+  try {
+    const rows = await db.prepare(`
+      SELECT p.id, p.name, p.price, p.buy_url, p.image, p.published_at,
+             u.id AS seller_id, u.nickname AS seller_nick, u.role AS seller_role, u.avatar AS seller_avatar
+      FROM products p
+      LEFT JOIN users u ON u.id = p.seller_id
+      WHERE p.status = 'published' AND (u.id IS NULL OR u.banned = 0)
+      ORDER BY p.published_at DESC
+    `).all();
 
-  res.json(rows.map(r => ({
-    id: r.id,
-    name: r.name,
-    price: r.price,
-    buyUrl: r.buy_url,
-    image: r.image,
-    publishedAt: r.published_at,
-    seller: r.seller_id
-      ? { id: r.seller_id, nickname: r.seller_nick, avatar: r.seller_avatar || null, isOwner: r.seller_role === "owner" }
-      : null
-  })));
+    res.json(rows.map(r => ({
+      id: r.id,
+      name: r.name,
+      price: r.price,
+      buyUrl: r.buy_url,
+      image: r.image,
+      publishedAt: r.published_at,
+      seller: r.seller_id
+        ? { id: r.seller_id, nickname: r.seller_nick, avatar: r.seller_avatar || null, isOwner: r.seller_role === "owner" }
+        : null
+    })));
+  } catch (e) {
+    next(e);
+  }
 });
 
 app.use("/api", require("./extras"));
 app.use("/api", require("./profile"));
 app.use("/api", require("./studio"));
-app.use((err, req, res, next) => {
-  console.error(err);
-  res.status(500).json({ error: "Erro interno." });
-});
 
-
-db.exec(`
-  CREATE TABLE IF NOT EXISTS chat_messages (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER NOT NULL,
-    nickname TEXT NOT NULL,
-    role TEXT NOT NULL,
-    message TEXT,
-    image_url TEXT,
-    created_at TEXT NOT NULL
-  )
-`);
-
-
-app.get("/api/chat", requireUser, (req, res) => {
-  const rows = db.prepare(
-    "SELECT id, user_id, nickname, role, message, image_url, created_at FROM chat_messages ORDER BY id DESC LIMIT 50"
-  ).all();
-  res.json({ messages: rows.reverse() });
-});
-
-app.post("/api/chat", requireUser, requireUnmutedChat, chatUpload.single("image"), async (req, res) => {
-  const body = req.body || {};
-  const rawText = body.message != null ? body.message : (body.text != null ? body.text : "");
-  const text = String(rawText).trim().slice(0, 500);
-  const file = req.file || null; console.log("[CHAT_UPLOAD_DEBUG]", req.path, "textLen=", text.length, "file=", file ? { name: file.originalname, mime: file.mimetype, size: file.size } : null);
-
-  if (!text && !file) {
-    return res.status(400).json({ error: "Digite uma mensagem ou envie uma imagem." });
-  }
-
-  const textHit = text ? await evaluateTextViolation(text) : null;
-  if (textHit) {
-    const pun = applyViolationPunishment({
-      req,
-      user: req.user,
-      category: textHit.category,
-      detail: text
-    });
-    if (pun.blocked || !pun.immune) {
-      return res.status(403).json({
-        error: "Mensagem bloqueada pela moderação.",
-        punishment: pun
-      });
-    }
-  }
-
-  if (file) {
-    const imgHit = await detectImageViolation(file.buffer, file.mimetype);
-    if (imgHit) {
-      const ext = path.extname(file.originalname || ".jpg") || ".jpg";
-      const pun = applyViolationPunishment({
-        req,
-        user: req.user,
-        category: imgHit.category,
-        detail: "Imagem proibida enviada no chat",
-        fileBuffer: file.buffer,
-        ext
-      });
-      if (pun.blocked || !pun.immune) {
-      return res.status(403).json({
-        error: "Imagem proibida detectada e salva nos logs.",
-        punishment: pun
-      });
-    }
-    }
-  }
-
-  let savedUrl = null;
-  if (file) {
-    const blockedExts = new Set([".exe", ".bat", ".cmd", ".sh", ".ps1", ".php", ".phtml", ".jsp", ".asp", ".aspx", ".py", ".rb", ".pl", ".jar", ".apk", ".msi", ".scr", ".vbs"]);
-    const rawExt = path.extname(file.originalname || "").toLowerCase();
-    if (blockedExts.has(rawExt)) {
-      return res.status(400).json({ error: "Tipo de arquivo não permitido por segurança." });
-    }
-    const safeExt = rawExt && /^[a-z0-9.]+$/.test(rawExt) ? rawExt : (file.mimetype && file.mimetype.startsWith("image/") ? ".jpg" : ".bin");
-    const safeBase = path.basename(file.originalname || "arquivo", rawExt).replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 32) || "arquivo";
-    const chatDir = path.join(__dirname, "public", "uploads", "chat");
-    fs.mkdirSync(chatDir, { recursive: true });
-    const fileName = Date.now() + "-" + crypto.randomBytes(4).toString("hex") + "-" + safeBase + safeExt;
-    fs.writeFileSync(path.join(chatDir, fileName), file.buffer);
-    savedUrl = "/uploads/chat/" + fileName;
-  }
-
-  const createdAt = nowIso();
-  const info = db.prepare(
-    "INSERT INTO chat_messages (user_id, nickname, role, message, image_url, created_at) VALUES (?, ?, ?, ?, ?, ?)"
-  ).run(req.user.id, req.user.nickname, req.user.role, text || null, savedUrl, createdAt);
-
-  const msg = {
-    id: info.lastInsertRowid,
-    user_id: req.user.id,
-    nickname: req.user.nickname,
-    role: req.user.role,
-    message: text || null,
-    image_url: savedUrl,
-    created_at: createdAt
-  };
-
-  res.status(201).json({ ok: true, message: msg, data: msg });
-});
-
-app.delete("/api/chat/:id", requireUser, (req, res) => {
-  const id = Number(req.params.id);
-  if (!Number.isFinite(id)) return res.status(400).json({ error: "ID inválido." });
-  const row = db.prepare("SELECT id, user_id FROM chat_messages WHERE id = ?").get(id);
-  if (!row) return res.status(404).json({ error: "Mensagem não encontrada." });
-  const isOwner = String(req.user.role || "").toLowerCase() === "owner";
-  if (!isOwner && String(row.user_id) !== String(req.user.id)) {
-    return res.status(403).json({ error: "Sem permissão para apagar esta mensagem." });
-  }
-  db.prepare("DELETE FROM chat_messages WHERE id = ?").run(id);
-  res.json({ ok: true });
-});
-
-app.get("/api/chat/messages", requireUser, (req, res) => {
-  const rows = db.prepare(
-    "SELECT id, user_id, nickname, role, message, image_url, created_at FROM chat_messages ORDER BY id DESC LIMIT 50"
-  ).all();
-  res.json({ messages: rows.reverse() });
-});
-
-app.post("/api/chat/send", requireUser, requireUnmutedChat, chatUpload.single("image"), async (req, res) => {
-  const body = req.body || {};
-  const text = String(body.message || "").trim().slice(0, 500);
-  const file = req.file || null;
-
-  if (!text && !file) {
-    return res.status(400).json({ error: "Envie uma mensagem ou uma imagem." });
-  }
-
-  const textHit = text ? await evaluateTextViolation(text, req.user) : null;
-  if (textHit) {
-    const pun = applyViolationPunishment({
-      req,
-      user: req.user,
-      category: textHit.category,
-      detail: text
-    });
-    if (pun.blocked) {
-      return res.status(403).json({ error: "Conteúdo proibido detectado.", punishment: pun });
-    }
-  }
-
-  if (file) {
-    const imgHit = await detectImageViolation(file.buffer, file.mimetype);
-    if (imgHit) {
-      const ext = path.extname(file.originalname || ".jpg") || ".jpg";
-      const pun = applyViolationPunishment({
-        req,
-        user: req.user,
-        category: imgHit.category,
-        detail: "Imagem sinalizada na moderação",
-        fileBuffer: file.buffer,
-        ext
-      });
-      if (pun.blocked || !pun.immune) {
-      return res.status(403).json({
-        error: "Imagem proibida detectada e salva nos logs.",
-        punishment: pun
-      });
-    }
-    }
-  }
-
-  let savedUrl = null;
+app.get("/api/chat", requireUser, async (req, res, next) => {
   try {
-    savedUrl = saveChatAttachment(file);
+    const rows = await db.prepare(
+      "SELECT id, user_id, nickname, role, message, image_url, created_at FROM chat_messages ORDER BY id DESC LIMIT 50"
+    ).all();
+    res.json({ messages: rows.reverse() });
   } catch (e) {
-    return res.status(e.statusCode || 400).json({ error: e.message });
+    next(e);
   }
+});
 
-  const createdAt = nowIso();
-  const info = db.prepare(
-    "INSERT INTO chat_messages (user_id, nickname, role, message, image_url, created_at) VALUES (?, ?, ?, ?, ?, ?)"
-  ).run(req.user.id, req.user.nickname, req.user.role, text || null, savedUrl, createdAt);
+app.post("/api/chat", requireUser, requireUnmutedChat, chatUpload.single("image"), async (req, res, next) => {
+  try {
+    const body = req.body || {};
+    const rawText = body.message != null ? body.message : (body.text != null ? body.text : "");
+    const text = String(rawText).trim().slice(0, 500);
+    const file = req.file || null; console.log("[CHAT_UPLOAD_DEBUG]", req.path, "textLen=", text.length, "file=", file ? { name: file.originalname, mime: file.mimetype, size: file.size } : null);
 
-  res.status(201).json({
-    ok: true,
-    message: {
+    if (!text && !file) {
+      return res.status(400).json({ error: "Digite uma mensagem ou envie uma imagem." });
+    }
+
+    const textHit = text ? await evaluateTextViolation(text) : null;
+    if (textHit) {
+      const pun = await applyViolationPunishment({
+        req,
+        user: req.user,
+        category: textHit.category,
+        detail: text
+      });
+      if (pun.blocked || !pun.immune) {
+        return res.status(403).json({
+          error: "Mensagem bloqueada pela moderação.",
+          punishment: pun
+        });
+      }
+    }
+
+    if (file) {
+      const imgHit = await detectImageViolation(file.buffer, file.mimetype);
+      if (imgHit) {
+        const ext = path.extname(file.originalname || ".jpg") || ".jpg";
+        const pun = await applyViolationPunishment({
+          req,
+          user: req.user,
+          category: imgHit.category,
+          detail: "Imagem proibida enviada no chat",
+          fileBuffer: file.buffer,
+          ext
+        });
+        if (pun.blocked || !pun.immune) {
+          return res.status(403).json({
+            error: "Imagem proibida detectada e salva nos logs.",
+            punishment: pun
+          });
+        }
+      }
+    }
+
+    let savedUrl = null;
+    if (file) {
+      const blockedExts = new Set([".exe", ".bat", ".cmd", ".sh", ".ps1", ".php", ".phtml", ".jsp", ".asp", ".aspx", ".py", ".rb", ".pl", ".jar", ".apk", ".msi", ".scr", ".vbs"]);
+      const rawExt = path.extname(file.originalname || "").toLowerCase();
+      if (blockedExts.has(rawExt)) {
+        return res.status(400).json({ error: "Tipo de arquivo não permitido por segurança." });
+      }
+      const safeExt = rawExt && /^[a-z0-9.]+$/.test(rawExt) ? rawExt : (file.mimetype && file.mimetype.startsWith("image/") ? ".jpg" : ".bin");
+      const safeBase = path.basename(file.originalname || "arquivo", rawExt).replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 32) || "arquivo";
+      const chatDir = path.join(__dirname, "public", "uploads", "chat");
+      fs.mkdirSync(chatDir, { recursive: true });
+      const fileName = Date.now() + "-" + crypto.randomBytes(4).toString("hex") + "-" + safeBase + safeExt;
+      fs.writeFileSync(path.join(chatDir, fileName), file.buffer);
+      savedUrl = "/uploads/chat/" + fileName;
+    }
+
+    const createdAt = nowIso();
+    const info = await db.prepare(
+      "INSERT INTO chat_messages (user_id, nickname, role, message, image_url, created_at) VALUES (?, ?, ?, ?, ?, ?)"
+    ).run(req.user.id, req.user.nickname, req.user.role, text || null, savedUrl, createdAt);
+
+    const msg = {
       id: info.lastInsertRowid,
       user_id: req.user.id,
       nickname: req.user.nickname,
@@ -614,14 +545,114 @@ app.post("/api/chat/send", requireUser, requireUnmutedChat, chatUpload.single("i
       message: text || null,
       image_url: savedUrl,
       created_at: createdAt
+    };
+
+    res.status(201).json({ ok: true, message: msg, data: msg });
+  } catch (e) {
+    next(e);
+  }
+});
+
+app.delete("/api/chat/:id", requireUser, async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) return res.status(400).json({ error: "ID inválido." });
+    const row = await db.prepare("SELECT id, user_id FROM chat_messages WHERE id = ?").get(id);
+    if (!row) return res.status(404).json({ error: "Mensagem não encontrada." });
+    const isOwner = String(req.user.role || "").toLowerCase() === "owner";
+    if (!isOwner && String(row.user_id) !== String(req.user.id)) {
+      return res.status(403).json({ error: "Sem permissão para apagar esta mensagem." });
     }
-  });
+    await db.prepare("DELETE FROM chat_messages WHERE id = ?").run(id);
+    res.json({ ok: true });
+  } catch (e) {
+    next(e);
+}
 });
 
-app.listen(PORT, "0.0.0.0", () => {
-  console.log("MAGUINHO STORE 2.0 (teste) em http://127.0.0.1:" + PORT);
+app.get("/api/chat/messages", requireUser, async (req, res, next) => {
+  try {
+    const rows = await db.prepare(
+      "SELECT id, user_id, nickname, role, message, image_url, created_at FROM chat_messages ORDER BY id DESC LIMIT 50"
+    ).all();
+    res.json({ messages: rows.reverse() });
+  } catch (e) {
+    next(e);
+  }
 });
 
+app.post("/api/chat/send", requireUser, requireUnmutedChat, chatUpload.single("image"), async (req, res, next) => {
+  try {
+    const body = req.body || {};
+    const text = String(body.message || "").trim().slice(0, 500);
+    const file = req.file || null;
+
+    if (!text && !file) {
+      return res.status(400).json({ error: "Envie uma mensagem ou uma imagem." });
+    }
+
+    const textHit = text ? await evaluateTextViolation(text, req.user) : null;
+    if (textHit) {
+      const pun = await applyViolationPunishment({
+        req,
+        user: req.user,
+        category: textHit.category,
+        detail: text
+      });
+      if (pun.blocked) {
+        return res.status(403).json({ error: "Conteúdo proibido detectado.", punishment: pun });
+      }
+    }
+
+    if (file) {
+      const imgHit = await detectImageViolation(file.buffer, file.mimetype);
+      if (imgHit) {
+        const ext = path.extname(file.originalname || ".jpg") || ".jpg";
+        const pun = await applyViolationPunishment({
+          req,
+          user: req.user,
+          category: imgHit.category,
+          detail: "Imagem sinalizada na moderação",
+          fileBuffer: file.buffer,
+          ext
+        });
+        if (pun.blocked || !pun.immune) {
+          return res.status(403).json({
+            error: "Imagem proibida detectada e salva nos logs.",
+            punishment: pun
+          });
+        }
+      }
+    }
+
+    let savedUrl = null;
+    try {
+      savedUrl = saveChatAttachment(file);
+    } catch (e) {
+      return res.status(e.statusCode || 400).json({ error: e.message });
+    }
+
+    const createdAt = nowIso();
+    const info = await db.prepare(
+      "INSERT INTO chat_messages (user_id, nickname, role, message, image_url, created_at) VALUES (?, ?, ?, ?, ?, ?)"
+    ).run(req.user.id, req.user.nickname, req.user.role, text || null, savedUrl, createdAt);
+
+    res.status(201).json({
+      ok: true,
+      message: {
+        id: info.lastInsertRowid,
+        user_id: req.user.id,
+        nickname: req.user.nickname,
+        role: req.user.role,
+        message: text || null,
+        image_url: savedUrl,
+        created_at: createdAt
+      }
+    });
+  } catch (e) {
+    next(e);
+  }
+});
 
 app.use((err, req, res, next) => {
   if (err && err.code === "LIMIT_FILE_SIZE") {
@@ -632,4 +663,30 @@ app.use((err, req, res, next) => {
   }
   console.error("Erro não tratado:", err);
   res.status(500).json({ error: "Erro interno do servidor." });
+});
+
+async function start() {
+  if (typeof db.init === "function") {
+    await db.init();
+  }
+  await db.exec(`
+    CREATE TABLE IF NOT EXISTS chat_messages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      nickname TEXT NOT NULL,
+      role TEXT NOT NULL,
+      message TEXT,
+      image_url TEXT,
+      created_at TEXT NOT NULL
+    )
+  `);
+
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log("MAGUINHO STORE 2.0 (teste) em http://127.0.0.1:" + PORT);
+  });
+}
+
+start().catch((err) => {
+  console.error("Falha ao iniciar servidor:", err);
+  process.exit(1);
 });

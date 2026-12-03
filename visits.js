@@ -1,21 +1,5 @@
 const db = require("./db");
 
-db.exec(`
-CREATE TABLE IF NOT EXISTS visits (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  ip TEXT,
-  device TEXT,
-  os TEXT,
-  browser TEXT,
-  path TEXT,
-  at TEXT NOT NULL
-);
-`);
-
-const insert = db.prepare(
-  "INSERT INTO visits (ip, device, os, browser, path, at) VALUES (?, ?, ?, ?, ?, ?)"
-);
-
 function clean(v) {
   return String(v || "").replace(/"/g, "").trim();
 }
@@ -75,31 +59,35 @@ function logger(req, res, next) {
   res.setHeader("Accept-CH", "Sec-CH-UA-Model, Sec-CH-UA-Platform");
 
   if (req.method === "GET" && (req.path === "/" || req.path.endsWith(".html"))) {
-    try {
-      const d = parse(
-        req.get("user-agent"),
-        req.get("sec-ch-ua-model"),
-        req.get("sec-ch-ua-platform")
-      );
-      insert.run(
-        String(req.ip || ""),
-        d.device,
-        d.os,
-        d.browser,
-        req.path.slice(0, 100),
-        new Date().toISOString()
-      );
-    } catch (e) {
-      console.error("visits:", e.message);
-    }
+    (async () => {
+      try {
+        const d = parse(
+          req.get("user-agent"),
+          req.get("sec-ch-ua-model"),
+          req.get("sec-ch-ua-platform")
+        );
+        await db.prepare(
+          "INSERT INTO visits (ip, device, os, browser, path, at) VALUES (?, ?, ?, ?, ?, ?)"
+        ).run(
+          String(req.ip || ""),
+          d.device,
+          d.os,
+          d.browser,
+          req.path.slice(0, 100),
+          new Date().toISOString()
+        );
+      } catch (e) {
+        console.error("visits:", e.message);
+      }
+    })();
   }
   next();
 }
 
 setInterval(() => {
   const cut = new Date(Date.now() - 90 * 24 * 3600 * 1000).toISOString();
-  db.prepare("DELETE FROM visits WHERE at < ?").run(cut);
-  db.prepare("DELETE FROM login_attempts WHERE at < ?").run(cut);
+  db.prepare("DELETE FROM visits WHERE at < ?").run(cut).catch(() => {});
+  db.prepare("DELETE FROM login_attempts WHERE at < ?").run(cut).catch(() => {});
 }, 6 * 3600 * 1000).unref();
 
 module.exports = { logger };

@@ -5,11 +5,6 @@ const db = require("./db");
 
 const NICKS = ["Maguinho___01", "MAGUINHO CHEATS"];
 
-if (db.prepare("SELECT id FROM users WHERE role = 'owner'").get()) {
-  console.log("Ja existe uma conta OWNER. Nada foi alterado.");
-  process.exit(0);
-}
-
 const rl = readline.createInterface({
   input: process.stdin,
   output: process.stdout,
@@ -32,6 +27,16 @@ function ask(q, hidden) {
 }
 
 (async () => {
+  if (typeof db.init === "function") {
+    await db.init();
+  }
+
+  if (await db.prepare("SELECT id FROM users WHERE role = 'owner'").get()) {
+    console.log("Ja existe uma conta OWNER. Nada foi alterado.");
+    rl.close();
+    process.exit(0);
+  }
+
   console.log("1) " + NICKS[0]);
   console.log("2) " + NICKS[1]);
   const choice = (await ask("Escolha 1 ou 2: ")).trim();
@@ -39,6 +44,7 @@ function ask(q, hidden) {
 
   if (!nick) {
     console.log("Opcao invalida.");
+    rl.close();
     process.exit(1);
   }
 
@@ -59,15 +65,15 @@ function ask(q, hidden) {
   const now = new Date().toISOString();
   const hash = await bcrypt.hash(pass, 12);
 
-  db.prepare(
+  await db.prepare(
     "INSERT INTO users (id, nickname, name, password_hash, role, created_at, display_since) VALUES (?, ?, ?, ?, 'owner', ?, '1961-02-11')"
   ).run(id, nick, nick, hash, now);
 
-  const moved = db
+  const moved = (await db
     .prepare("UPDATE products SET seller_id = ? WHERE seller_id IS NULL")
-    .run(id).changes;
+    .run(id)).changes;
 
-  db.prepare(
+  await db.prepare(
     "INSERT INTO audit_log (actor_id, action, target, at) VALUES (?, 'owner_created', ?, ?)"
   ).run(id, id, now);
 

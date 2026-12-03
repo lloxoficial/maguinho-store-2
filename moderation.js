@@ -11,44 +11,6 @@ const modEventsFile = path.join(modLogDir, "events.log");
 
 fs.mkdirSync(modImagesDir, { recursive: true });
 
-function ensureModerationSchema() {
-  const cols = db.prepare("PRAGMA table_info(users)").all().map((c) => c.name);
-  if (!cols.includes("chat_warnings")) {
-    db.exec("ALTER TABLE users ADD COLUMN chat_warnings INTEGER NOT NULL DEFAULT 0");
-  }
-  if (!cols.includes("chat_muted_until")) {
-    db.exec("ALTER TABLE users ADD COLUMN chat_muted_until TEXT");
-  }
-  if (!cols.includes("chat_mute_cycle_done")) {
-    db.exec("ALTER TABLE users ADD COLUMN chat_mute_cycle_done INTEGER NOT NULL DEFAULT 0");
-  }
-
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS blocked_ips (
-      ip TEXT PRIMARY KEY,
-      reason TEXT,
-      blocked_until TEXT NOT NULL,
-      created_at TEXT NOT NULL
-    )
-  `);
-
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS moderation_logs (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      user_id INTEGER,
-      nickname TEXT,
-      ip TEXT,
-      kind TEXT NOT NULL,
-      category TEXT NOT NULL,
-      detail TEXT,
-      image_path TEXT,
-      created_at TEXT NOT NULL
-    )
-  `);
-}
-
-ensureModerationSchema();
-
 function nowIso(offsetMs = 0) {
   return new Date(Date.now() + offsetMs).toISOString();
 }
@@ -86,7 +48,6 @@ function normalizeText(input) {
     .trim();
 }
 
-// Palavras e expressões proibidas comuns (racismo, exploração infantil, discurso de ódio e xingamentos pesados)
 const BANNED_WORD_RULES = [
   {
     category: "pedofilia",
@@ -109,7 +70,7 @@ const BANNED_WORD_RULES = [
       "nazista", "nazismo", "sieg heil", "holocausto",
       "viado", "viados", "bicha", "bichas", "sapatão", "sapatao",
       "traveco", "xenofobo", "xenofobia"
-      ]
+    ]
   },
   {
     category: "xingamento_pesado",
@@ -165,9 +126,9 @@ function saveViolationImage(fileBuffer, originalExt = ".jpg", userId = "anon") {
   return path.relative(__dirname, fullPath);
 }
 
-function recordModerationLog({ userId = null, nickname = null, ip = "unknown", kind, category, detail = "", imagePath = null }) {
+async function recordModerationLog({ userId = null, nickname = null, ip = "unknown", kind, category, detail = "", imagePath = null }) {
   const createdAt = nowIso();
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO moderation_logs (user_id, nickname, ip, kind, category, detail, image_path, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `).run(userId, nickname, ip, kind, category, String(detail || "").slice(0, 500), imagePath, createdAt);
@@ -176,21 +137,21 @@ function recordModerationLog({ userId = null, nickname = null, ip = "unknown", k
   fs.appendFileSync(modEventsFile, line, "utf8");
 }
 
-function isIpBlocked(ip) {
+async function isIpBlocked(ip) {
   if (!ip || ip === "unknown") return null;
-  const row = db.prepare("SELECT ip, reason, blocked_until FROM blocked_ips WHERE ip = ?").get(ip);
+  const row = await db.prepare("SELECT ip, reason, blocked_until FROM blocked_ips WHERE ip = ?").get(ip);
   if (!row) return null;
   if (Date.parse(row.blocked_until) <= Date.now()) {
-    db.prepare("DELETE FROM blocked_ips WHERE ip = ?").run(ip);
+    await db.prepare("DELETE FROM blocked_ips WHERE ip = ?").run(ip);
     return null;
   }
   return row;
 }
 
-function blockIpMaxThreeMonths(ip, reason) {
+async function blockIpMaxThreeMonths(ip, reason) {
   if (!ip || ip === "unknown") return null;
   const until = nowIso(THREE_MONTHS_MS);
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO blocked_ips (ip, reason, blocked_until, created_at)
     VALUES (?, ?, ?, ?)
     ON CONFLICT(ip) DO UPDATE SET
@@ -200,12 +161,12 @@ function blockIpMaxThreeMonths(ip, reason) {
   return until;
 }
 
-function isChatMuted(user) {
+async function isChatMuted(user) {
   if (!user || isOwnerUser(user)) return null;
   if (!user.chat_muted_until) return null;
   const untilMs = Date.parse(user.chat_muted_until);
   if (Number.isNaN(untilMs) || untilMs <= Date.now()) {
-    db.prepare("UPDATE users SET chat_muted_until = NULL, chat_mute_cycle_done = 1 WHERE id = ?").run(user.id);
+    await db.prepare("UPDATE users SET chat_muted_until = NULL, chat_mute_cycle_done = 1 WHERE id = ?").run(user.id);
     user.chat_muted_until = null;
     user.chat_mute_cycle_done = 1;
     return null;
@@ -216,7 +177,7 @@ function isChatMuted(user) {
   };
 }
 
-function applyViolationPunishment({ req, user, category, detail = "", fileBuffer = null, ext = ".jpg" }) {
+async function applyViolationPunishment({ req, user, category, detail = "", fileBuffer = null, ext = ".jpg" }) {
   const ip = getClientIp(req);
 
   if (isOwnerUser(user)) {
@@ -228,7 +189,7 @@ function applyViolationPunishment({ req, user, category, detail = "", fileBuffer
     savedImagePath = saveViolationImage(fileBuffer, ext, user ? user.id : "anon");
   }
 
-  recordModerationLog({
+  await recordModerationLog({
     userId: user ? user.id : null,
     nickname: user ? user.nickname : null,
     ip,
@@ -239,12 +200,12 @@ function applyViolationPunishment({ req, user, category, detail = "", fileBuffer
   });
 
   if (!user) {
-    const blockedUntil = blockIpMaxThreeMonths(ip, `Violação (${category})`);
+    const blockedUntil = await blockIpMaxThreeMonths(ip, `Violação (${category})`);
     return { blocked: true, action: "ip_blocked", ip, blockedUntil, category };
   }
 
-  const fresh = db.prepare("SELECT * FROM users WHERE id = ?").get(user.id) || user;
-  const currentMute = isChatMuted(fresh);
+  const fresh = (await db.prepare("SELECT * FROM users WHERE id = ?").get(user.id)) || user;
+  const currentMute = await isChatMuted(fresh);
 
   if (currentMute) {
     return {
@@ -259,13 +220,13 @@ function applyViolationPunishment({ req, user, category, detail = "", fileBuffer
   if (Number(fresh.chat_mute_cycle_done) === 1) {
     const bannedAt = nowIso();
     const reason = `Reincidência após ban de chat de 5h (${category})`;
-    db.prepare(`
+    await db.prepare(`
       UPDATE users
       SET banned = 1, banned_at = ?, banned_reason = ?, chat_muted_until = NULL
       WHERE id = ?
     `).run(bannedAt, reason, fresh.id);
 
-    const ipBlockedUntil = blockIpMaxThreeMonths(ip, reason);
+    const ipBlockedUntil = await blockIpMaxThreeMonths(ip, reason);
 
     return {
       blocked: true,
@@ -278,7 +239,7 @@ function applyViolationPunishment({ req, user, category, detail = "", fileBuffer
 
   const nextWarnings = Number(fresh.chat_warnings || 0) + 1;
   if (nextWarnings < 3) {
-    db.prepare("UPDATE users SET chat_warnings = ? WHERE id = ?").run(nextWarnings, fresh.id);
+    await db.prepare("UPDATE users SET chat_warnings = ? WHERE id = ?").run(nextWarnings, fresh.id);
     return {
       blocked: true,
       action: "warning",
@@ -289,7 +250,7 @@ function applyViolationPunishment({ req, user, category, detail = "", fileBuffer
   }
 
   const mutedUntil = nowIso(FIVE_HOURS_MS);
-  db.prepare(`
+  await db.prepare(`
     UPDATE users
     SET chat_warnings = 0, chat_muted_until = ?, chat_mute_cycle_done = 1
     WHERE id = ?
@@ -305,31 +266,42 @@ function applyViolationPunishment({ req, user, category, detail = "", fileBuffer
 }
 
 function ipBlockMiddleware(req, res, next) {
-  if (req.user && isOwnerUser(req.user)) return next();
-  const ip = getClientIp(req);
-  const blocked = isIpBlocked(ip);
-  if (blocked) {
-    return res.status(403).json({
-      error: "Acesso bloqueado temporariamente por violação das regras.",
-      blockedUntil: blocked.blocked_until
-    });
-  }
-  next();
+  (async () => {
+    try {
+      if (req.user && isOwnerUser(req.user)) return next();
+      const ip = getClientIp(req);
+      const blocked = await isIpBlocked(ip);
+      if (blocked) {
+        return res.status(403).json({
+          error: "Acesso bloqueado temporariamente por violação das regras.",
+          blockedUntil: blocked.blocked_until
+        });
+      }
+      next();
+    } catch (e) {
+      next(e);
+    }
+  })();
 }
 
 function requireUnmutedChat(req, res, next) {
-  if (!req.user) return res.status(401).json({ error: "Faça login primeiro." });
-  if (isOwnerUser(req.user)) return next();
-  const mute = isChatMuted(req.user);
-  if (mute) {
-    return res.status(403).json({
-      error: "Você está bloqueado de falar no chat por 5 horas.",
-      mutedUntil: mute.mutedUntil
-    });
-  }
-  next();
+  (async () => {
+    try {
+      if (!req.user) return res.status(401).json({ error: "Faça login primeiro." });
+      if (isOwnerUser(req.user)) return next();
+      const mute = await isChatMuted(req.user);
+      if (mute) {
+        return res.status(403).json({
+          error: "Você está bloqueado de falar no chat por 5 horas.",
+          mutedUntil: mute.mutedUntil
+        });
+      }
+      next();
+    } catch (e) {
+      next(e);
+    }
+  })();
 }
-
 
 const ALLOWED_AI_CATEGORIES = new Set([
   "pedofilia",
@@ -464,7 +436,6 @@ async function evaluateTextViolation(text, user = null) {
   return await detectContextViolation(text, user);
 }
 
-
 async function detectSecurityThreatWithAi(summary) {
   const geminiKey = process.env.GEMINI_API_KEY;
   const openaiKey = process.env.OPENAI_API_KEY;
@@ -545,7 +516,6 @@ async function detectSecurityThreatWithAi(summary) {
   }
 }
 
-
 async function replyChatCommandAi(question, senderUser) {
   const cleanQ = String(question || "").trim();
   const norm = cleanQ.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -619,13 +589,19 @@ module.exports = {
   THREE_MONTHS_MS,
   getClientIp,
   isOwnerUser,
+  normalizeText,
   detectTextViolation,
-  detectContextViolation,
-  detectSecurityThreatWithAi,
-  replyChatCommandAi,
-  evaluateTextViolation,
   detectImageViolation,
+  saveViolationImage,
+  recordModerationLog,
+  isIpBlocked,
+  blockIpMaxThreeMonths,
+  isChatMuted,
   applyViolationPunishment,
   ipBlockMiddleware,
-  requireUnmutedChat
+  requireUnmutedChat,
+  detectContextViolation,
+  evaluateTextViolation,
+  detectSecurityThreatWithAi,
+  replyChatCommandAi
 };
