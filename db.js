@@ -114,6 +114,19 @@ CREATE TABLE IF NOT EXISTS site_studio_state (
   updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS site_studio_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  payload TEXT NOT NULL,
+  note TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS apk_control_state (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  payload TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS blocked_ips (
   ip TEXT PRIMARY KEY,
   reason TEXT,

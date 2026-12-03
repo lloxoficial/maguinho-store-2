@@ -16,6 +16,68 @@ const DEFAULT_STATE = {
   globalJs: ""
 };
 
+const DEFAULT_APK_CONTROL = {
+  reloadToken: 0,
+  targetUrl: "",
+  openExternalUrl: "",
+  fullscreen: false,
+  orientation: "unspecified", // "unspecified" | "landscape" | "portrait" | "sensor"
+  allowZoom: true,
+  injectedCss: "",
+  injectedJs: "",
+  maintenance: {
+    active: false,
+    title: "Manutenção em andamento",
+    message: "O aplicativo está passando por ajustes no momento."
+  }
+};
+
+function sanitizeApkControl(input) {
+  const src = input && typeof input === "object" ? input : {};
+  const maint = src.maintenance && typeof src.maintenance === "object" ? src.maintenance : {};
+  const allowedOrientations = new Set(["unspecified", "landscape", "portrait", "sensor"]);
+  const ori = String(src.orientation || "unspecified").toLowerCase();
+  return {
+    reloadToken: Number.isFinite(Number(src.reloadToken)) ? Number(src.reloadToken) : 0,
+    targetUrl: typeof src.targetUrl === "string" ? src.targetUrl.trim().slice(0, 500) : "",
+    openExternalUrl: typeof src.openExternalUrl === "string" ? src.openExternalUrl.trim().slice(0, 500) : "",
+    fullscreen: Boolean(src.fullscreen),
+    orientation: allowedOrientations.has(ori) ? ori : "unspecified",
+    allowZoom: src.allowZoom === undefined ? true : Boolean(src.allowZoom),
+    injectedCss: typeof src.injectedCss === "string" ? src.injectedCss.slice(0, 20000) : "",
+    injectedJs: typeof src.injectedJs === "string" ? src.injectedJs.slice(0, 20000) : "",
+    maintenance: {
+      active: Boolean(maint.active),
+      title: typeof maint.title === "string" ? maint.title.slice(0, 120) : DEFAULT_APK_CONTROL.maintenance.title,
+      message: typeof maint.message === "string" ? maint.message.slice(0, 400) : DEFAULT_APK_CONTROL.maintenance.message
+    }
+  };
+}
+
+async function getApkControl() {
+  try {
+    const row = await db.prepare("SELECT payload, updated_at FROM apk_control_state WHERE id = 1").get();
+    if (!row) return { ...DEFAULT_APK_CONTROL, updated_at: null };
+    const parsed = JSON.parse(row.payload);
+    return { ...sanitizeApkControl(parsed), updated_at: row.updated_at };
+  } catch {
+    return { ...DEFAULT_APK_CONTROL, updated_at: null };
+  }
+}
+
+async function saveApkControl(nextControl) {
+  const clean = sanitizeApkControl(nextControl);
+  const now = new Date().toISOString();
+  await db.prepare(`
+    INSERT INTO apk_control_state (id, payload, updated_at)
+    VALUES (1, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      payload = excluded.payload,
+      updated_at = excluded.updated_at
+  `).run(JSON.stringify(clean), now);
+  return { ...clean, updated_at: now };
+}
+
 async function getStudioState() {
   const row = await db.prepare("SELECT payload, updated_at FROM site_studio_state WHERE id = 1").get();
   if (!row) return { ...DEFAULT_STATE, updated_at: null };
@@ -32,7 +94,30 @@ async function getStudioState() {
   }
 }
 
-async function saveStudioState(nextState) {
+async function pushStudioHistory(currentState, note = "snapshot") {
+  try {
+    const now = new Date().toISOString();
+    await db.prepare(
+      "INSERT INTO site_studio_history (payload, note, created_at) VALUES (?, ?, ?)"
+    ).run(JSON.stringify({
+      pages: currentState.pages || {},
+      globalCss: currentState.globalCss || "",
+      globalJs: currentState.globalJs || ""
+    }), String(note).slice(0, 120), now);
+
+    await db.prepare(`
+      DELETE FROM site_studio_history
+      WHERE id NOT IN (
+        SELECT id FROM site_studio_history ORDER BY id DESC LIMIT 20
+      )
+    `).run();
+  } catch {}
+}
+
+async function saveStudioState(nextState, note = "update") {
+  const prev = await getStudioState();
+  await pushStudioHistory(prev, note);
+
   const clean = {
     pages: nextState && typeof nextState.pages === "object" ? nextState.pages : {},
     globalCss: nextState && typeof nextState.globalCss === "string" ? nextState.globalCss : "",
@@ -46,6 +131,29 @@ async function saveStudioState(nextState) {
       payload = excluded.payload,
       updated_at = excluded.updated_at
   `).run(JSON.stringify(clean), now);
+  return { ...clean, updated_at: now };
+}
+
+async function rollbackStudioState() {
+  const last = await db.prepare(
+    "SELECT id, payload FROM site_studio_history ORDER BY id DESC LIMIT 1"
+  ).get();
+  if (!last) return null;
+  const parsed = JSON.parse(last.payload);
+  const now = new Date().toISOString();
+  const clean = {
+    pages: parsed.pages && typeof parsed.pages === "object" ? parsed.pages : {},
+    globalCss: typeof parsed.globalCss === "string" ? parsed.globalCss : "",
+    globalJs: typeof parsed.globalJs === "string" ? parsed.globalJs : ""
+  };
+  await db.prepare(`
+    INSERT INTO site_studio_state (id, payload, updated_at)
+    VALUES (1, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      payload = excluded.payload,
+      updated_at = excluded.updated_at
+  `).run(JSON.stringify(clean), now);
+  await db.prepare("DELETE FROM site_studio_history WHERE id = ?").run(last.id);
   return { ...clean, updated_at: now };
 }
 
@@ -112,6 +220,37 @@ async function getModerationSnapshot() {
   return { logs, mutedUsers, blockedIps, recentMessages };
 }
 
+router.get("/apk/control", async (req, res, next) => {
+  try {
+    const control = await getApkControl();
+    res.json({ ok: true, control });
+  } catch (e) {
+    next(e);
+  }
+});
+
+router.post("/apk/control", requireCreator, async (req, res, next) => {
+  try {
+    const current = await getApkControl();
+    const incoming = req.body && req.body.control ? req.body.control : (req.body || {});
+    const merged = {
+      ...current,
+      ...incoming,
+      maintenance: {
+        ...current.maintenance,
+        ...(incoming.maintenance && typeof incoming.maintenance === "object" ? incoming.maintenance : {})
+      }
+    };
+    if (incoming.forceReload) {
+      merged.reloadToken = Number(current.reloadToken || 0) + 1;
+    }
+    const saved = await saveApkControl(merged);
+    res.json({ ok: true, control: saved });
+  } catch (e) {
+    next(e);
+  }
+});
+
 router.get("/studio/state", async (req, res, next) => {
   try {
     const state = await getStudioState();
@@ -125,8 +264,20 @@ router.get("/studio/state", async (req, res, next) => {
 router.post("/studio/save", requireCreator, async (req, res, next) => {
   try {
     const body = req.body || {};
-    const saved = await saveStudioState(body.state || body);
+    const saved = await saveStudioState(body.state || body, body.note || "manual-save");
     res.json({ ok: true, state: saved });
+  } catch (e) {
+    next(e);
+  }
+});
+
+router.post("/studio/rollback", requireCreator, async (req, res, next) => {
+  try {
+    const restored = await rollbackStudioState();
+    if (!restored) {
+      return res.status(404).json({ error: "Não há versão anterior no histórico para restaurar." });
+    }
+    res.json({ ok: true, state: restored });
   } catch (e) {
     next(e);
   }
@@ -192,13 +343,103 @@ function isChatModerationRequest(prompt, contextInfo) {
   return /\b(modera[cç][aã]o|moderador|chat|mensagem|mensagens|aviso|mute|mutar|ban|banir|xingamento|ofensa|spam|log|logs)\b/.test(p);
 }
 
+async function applyComplexAiPlan(parsed, currentStudio, currentApk) {
+  const nextStudio = {
+    pages: JSON.parse(JSON.stringify(currentStudio.pages || {})),
+    globalCss: String(currentStudio.globalCss || ""),
+    globalJs: String(currentStudio.globalJs || "")
+  };
+  let studioChanged = false;
+
+  const nextApk = sanitizeApkControl(currentApk);
+  let apkChanged = false;
+
+  if (parsed.sitePatch && typeof parsed.sitePatch === "object") {
+    if (typeof parsed.sitePatch.appendCss === "string" && parsed.sitePatch.appendCss.trim()) {
+      nextStudio.globalCss = `${nextStudio.globalCss}\n${parsed.sitePatch.appendCss}`.trim();
+      studioChanged = true;
+    }
+    if (typeof parsed.sitePatch.replaceCss === "string") {
+      nextStudio.globalCss = parsed.sitePatch.replaceCss;
+      studioChanged = true;
+    }
+    if (typeof parsed.sitePatch.appendJs === "string" && parsed.sitePatch.appendJs.trim()) {
+      nextStudio.globalJs = `${nextStudio.globalJs}\n${parsed.sitePatch.appendJs}`.trim();
+      studioChanged = true;
+    }
+    if (typeof parsed.sitePatch.replaceJs === "string") {
+      nextStudio.globalJs = parsed.sitePatch.replaceJs;
+      studioChanged = true;
+    }
+    if (parsed.sitePatch.pages && typeof parsed.sitePatch.pages === "object") {
+      for (const [pageKey, pageVal] of Object.entries(parsed.sitePatch.pages)) {
+        nextStudio.pages[pageKey] = {
+          ...(nextStudio.pages[pageKey] || {}),
+          ...(pageVal && typeof pageVal === "object" ? pageVal : {})
+        };
+      }
+      studioChanged = true;
+    }
+  }
+
+  if (parsed.apkControl && typeof parsed.apkControl === "object") {
+    const c = parsed.apkControl;
+    if (typeof c.targetUrl === "string") { nextApk.targetUrl = c.targetUrl.trim().slice(0, 500); apkChanged = true; }
+    if (typeof c.openExternalUrl === "string") { nextApk.openExternalUrl = c.openExternalUrl.trim().slice(0, 500); apkChanged = true; }
+    if (typeof c.fullscreen === "boolean") { nextApk.fullscreen = c.fullscreen; apkChanged = true; }
+    if (typeof c.orientation === "string") {
+      const ori = c.orientation.toLowerCase();
+      if (["unspecified", "landscape", "portrait", "sensor"].includes(ori)) {
+        nextApk.orientation = ori;
+        apkChanged = true;
+      }
+    }
+    if (typeof c.allowZoom === "boolean") { nextApk.allowZoom = c.allowZoom; apkChanged = true; }
+    if (typeof c.appendInjectedCss === "string" && c.appendInjectedCss.trim()) {
+      nextApk.injectedCss = `${nextApk.injectedCss}\n${c.appendInjectedCss}`.trim().slice(0, 20000);
+      apkChanged = true;
+  }
+    }
+    if (typeof c.allowZoom === "boolean") { nextApk.allowZoom = c.allowZoom; apkChanged = true; }
+    if (typeof c.appendInjectedCss === "string" && c.appendInjectedCss.trim()) {
+      nextApk.injectedCss = `${nextApk.injectedCss}\n${c.appendInjectedCss}`.trim().slice(0, 20000);
+      apkChanged = true;
+    }
+    if (typeof c.appendInjectedJs === "string" && c.appendInjectedJs.trim()) {
+      nextApk.injectedJs = `${nextApk.injectedJs}\n${c.appendInjectedJs}`.trim().slice(0, 20000);
+      apkChanged = true;
+    }
+    if (c.maintenance && typeof c.maintenance === "object") {
+      nextApk.maintenance = {
+        ...nextApk.maintenance,
+        ...(typeof c.maintenance.active === "boolean" ? { active: c.maintenance.active } : {}),
+        ...(typeof c.maintenance.title === "string" ? { title: c.maintenance.title.slice(0, 120) } : {}),
+        ...(typeof c.maintenance.message === "string" ? { message: c.maintenance.message.slice(0, 400) } : {})
+      };
+      apkChanged = true;
+    }
+    if (c.forceReload) {
+      nextApk.reloadToken = Number(nextApk.reloadToken || 0) + 1;
+      apkChanged = true;
+    }
+  }
+
+  if (studioChanged) {
+    await saveStudioState(nextStudio, "ai-complex-command");
+  }
+  if (apkChanged) {
+    await saveApkControl(nextApk);
+  }
+
+  return { studioChanged, apkChanged, nextStudio, nextApk };
+}
+
 async function queryGeminiAi(prompt, contextInfo, chatOnly) {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) throw new Error("GEMINI_API_KEY não definida");
 
-  const model = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-
+  const currentStudio = chatOnly ? null : await getStudioState();
+  const currentApk = chatOnly ? null : await getApkControl();
   const modSnap = chatOnly ? await getModerationSnapshot() : null;
 
   const systemInstruction = chatOnly
@@ -212,51 +453,98 @@ REGRAS ESTRITAS:
 }
 3. Avalie mensagens, riscos, avisos/mutes/bans e logs do chat de forma objetiva e útil para o dono.
 Resumo atual do chat e moderação: ${JSON.stringify(modSnap).slice(0, 2200)}`
-    : `Você é a IA embutida no site "lojinha FF" do criador MAGUINHO CHEATS.
-Responda SEMPRE com um único JSON válido neste formato exato:
+    : `Você é a IA arquiteta e controladora avançada do site "lojinha FF" e do aplicativo Android (WebView APK) do criador MAGUINHO CHEATS.
+Você consegue executar comandos complexos e multi-etapa que alteram o código/estilo/scripts do site e controlam remotamente o APK.
+Responda SEMPRE com um único JSON válido neste formato:
 {
-  "reply": "resposta amigável e direta em pt-BR",
+  "reply": "resumo claro do que foi planejado e aplicado em pt-BR",
   "actions": [
     { "type": "feature", "feature": "social_profile_and_instagram" },
     { "type": "patch", "selector": "seletor css", "text": "novo texto", "html": "html opcional", "iconUrl": "url opcional", "styles": { "color": "#ff6a00" }, "hidden": false },
     { "type": "add", "position": "prepend-body|append-body|before|after|inside", "anchorSelector": "", "html": "<div>...</div>" },
     { "type": "css", "css": "css global" },
     { "type": "js", "js": "js global" }
-  ]
+  ],
+  "sitePatch": {
+    "appendCss": "opcional: CSS para anexar ao globalCss persistente",
+    "appendJs": "opcional: JS para anexar ao globalJs persistente",
+    "pages": {}
+  },
+  "apkControl": {
+    "targetUrl": "opcional: URL ou caminho para o APK carregar",
+    "openExternalUrl": "opcional: link externo para abrir",
+    "fullscreen": true,
+    "orientation": "unspecified|landscape|portrait|sensor",
+    "allowZoom": true,
+    "appendInjectedCss": "opcional: CSS injetado no WebView do APK",
+    "appendInjectedJs": "opcional: JS injetado no WebView do APK",
+    "maintenance": { "active": false, "title": "", "message": "" },
+    "forceReload": false
+  }
 }
 Regras:
-- Se for conversa normal ("oi", dúvidas, ideias), deixe "actions": [] e responda em "reply".
-- Se pedir para adicionar pessoas, ver perfil de pessoas, colocar foto do Instagram acima de produto ou no chat, inclua { "type": "feature", "feature": "social_profile_and_instagram" }.
-Contexto atual: ${JSON.stringify(contextInfo).slice(0, 1500)}`;
+- Decomponha pedidos complexos em várias etapas coerentes (visual/CSS, comportamento/JS, elementos da página e controle do APK).
+- Só inclua "sitePatch" ou "apkControl" quando o usuário pedir alteração real no site ou controle do APK.
+- Para conversa normal ou dúvida sem alteração, deixe "actions": [] e omita "sitePatch"/"apkControl".
+Estado atual do site (resumo): ${JSON.stringify({ hasCss: Boolean(currentStudio?.globalCss), hasJs: Boolean(currentStudio?.globalJs), pagesCount: Object.keys(currentStudio?.pages || {}).length })}
+Estado atual do APK: ${JSON.stringify(currentApk).slice(0, 900)}
+Contexto adicional: ${JSON.stringify(contextInfo).slice(0, 1000)}`;
 
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: systemInstruction }] },
-      contents: [{ role: "user", parts: [{ text: prompt }] }],
-      generationConfig: {
-        temperature: 0.25,
-        responseMimeType: "application/json"
+  const configured = process.env.GEMINI_MODEL || process.env.GEMINI_MODERATION_MODEL;
+  const models = [
+    configured,
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
+    "gemini-3.5-flash-lite"
+  ].filter((v, i, arr) => Boolean(v) && arr.indexOf(v) === i);
+
+  let lastErr = null;
+  for (const model of models) {
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemInstruction }] },
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.2,
+            responseMimeType: "application/json"
+          }
+        }),
+        signal: AbortSignal.timeout(15000)
+      });
+
+      if (!res.ok) {
+        const errTxt = await res.text().catch(() => "");
+        lastErr = new Error(`Gemini HTTP ${res.status} (${model}): ${errTxt.slice(0, 160)}`);
+        continue;
       }
-    }),
-    signal: AbortSignal.timeout(12000)
-  });
 
-  if (!res.ok) {
-    const errTxt = await res.text().catch(() => "");
-    throw new Error(`Gemini HTTP ${res.status}: ${errTxt.slice(0, 180)}`);
+      const data = await res.json();
+      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+      const match = rawText.match(/\{[\s\S]*\}/);
+      if (!match) {
+        lastErr = new Error(`Gemini (${model}) não retornou JSON válido`);
+        continue;
+      }
+      const parsed = JSON.parse(match[0]);
+      const applied = chatOnly
+        ? { studioChanged: false, apkChanged: false, nextStudio: null, nextApk: null }
+        : await applyComplexAiPlan(parsed, currentStudio, currentApk);
+
+      return {
+        reply: parsed.reply || "Comando executado!",
+        actions: Array.isArray(parsed.actions) ? parsed.actions : [],
+        applied
+      };
+    } catch (e) {
+      lastErr = e;
+    }
   }
 
-  const data = await res.json();
-  const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-  const match = rawText.match(/\{[\s\S]*\}/);
-  if (!match) throw new Error("Gemini não retornou JSON válido");
-  const parsed = JSON.parse(match[0]);
-  return {
-    reply: parsed.reply || "Pronto!",
-    actions: Array.isArray(parsed.actions) ? parsed.actions : []
-  };
+  throw lastErr || new Error("Falha ao consultar Gemini");
 }
 
 router.post("/studio/ai", requireCreator, async (req, res) => {
@@ -273,9 +561,10 @@ router.post("/studio/ai", requireCreator, async (req, res) => {
     return res.json({
       ok: true,
       engine: "gemini",
-      mode: chatOnly ? "chat-moderator-only" : "studio-assistant",
+      mode: chatOnly ? "chat-moderator-only" : "studio-complex-commander",
       reply: parsed.reply,
-      actions: parsed.actions
+      actions: parsed.actions,
+      applied: parsed.applied
     });
   } catch (err) {
     console.warn("[Studio AI fallback local]:", err.message);
@@ -290,9 +579,9 @@ router.post("/studio/ai", requireCreator, async (req, res) => {
       });
     }
     return res.json({
-      ok: true,
-      engine: "smart-local",
-      fallback: true
+      ok: false,
+      engine: "gemini-error",
+      error: err.message || "Falha ao processar comando complexo pela IA"
     });
   }
 });
