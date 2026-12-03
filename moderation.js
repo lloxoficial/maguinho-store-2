@@ -533,7 +533,8 @@ async function replyChatCommandAi(question, senderUser) {
 
   const geminiKey = process.env.GEMINI_API_KEY;
   if (!geminiKey) {
-    return "IA offline no momento (GEMINI_API_KEY não configurada).";
+    console.warn("[Chat AI] GEMINI_API_KEY ausente no ambiente.");
+    return "IA offline no momento: configure GEMINI_API_KEY no servidor.";
   }
 
   const prompt = [
@@ -544,13 +545,15 @@ async function replyChatCommandAi(question, senderUser) {
 
   const configured = process.env.GEMINI_MODEL || process.env.GEMINI_MODERATION_MODEL;
   const models = [
-    configured || "gemini-3.5-flash-lite",
+    configured,
+    "gemini-2.5-flash-lite",
+    "gemini-2.5-flash",
     "gemini-3.5-flash-lite"
   ].filter((v, i, arr) => Boolean(v) && arr.indexOf(v) === i);
 
   for (const model of models) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4200);
+    const timer = setTimeout(() => controller.abort(), 9000);
     try {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiKey)}`;
       const resp = await fetch(url, {
@@ -561,11 +564,15 @@ async function replyChatCommandAi(question, senderUser) {
           contents: [{ parts: [{ text: prompt }] }],
           generationConfig: {
             temperature: 0.3,
-            maxOutputTokens: 90
+            maxOutputTokens: 120
           }
         })
       });
-      if (!resp.ok) continue;
+      if (!resp.ok) {
+        const errBody = await resp.text().catch(() => "");
+        console.warn(`[Chat AI] modelo ${model} HTTP ${resp.status}: ${errBody.slice(0, 120)}`);
+        continue;
+      }
       const data = await resp.json();
       const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
       const txt = String(raw)
@@ -575,7 +582,8 @@ async function replyChatCommandAi(question, senderUser) {
         .replace(/\s+/g, " ")
         .trim();
       if (txt) return txt.slice(0, 190);
-    } catch (_) {
+    } catch (err) {
+      console.warn(`[Chat AI] erro no modelo ${model}: ${err?.message || err}`);
     } finally {
       clearTimeout(timer);
     }
