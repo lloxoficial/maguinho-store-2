@@ -575,6 +575,10 @@
               <option value="button">Botão com Link</option>
               <option value="image">Imagem / PNG da Galeria</option>
               <option value="html">HTML / Widget Livre (Infinitas Possibilidades)</option>
+              <option value="promo">🔥 Promoção (card chamativo)</option>
+              <option value="whatsapp">💬 Botão WhatsApp</option>
+              <option value="aviso">⚠️ Faixa de aviso</option>
+              <option value="rodape">📄 Rodapé</option>
             </select>
           </div>
           <div class="mgs-field">
@@ -696,7 +700,38 @@
         row.remove();
         appendAiMsg("bot", "Cancelado, nada foi alterado.");
       });
+      const live = document.createElement("button");
+      live.type = "button"; live.className = "mgs-btn"; live.textContent = "👁️ Ver ao vivo";
+      let liveTimer = null;
+      const stopLive = () => {
+        const old = document.getElementById("mgs-preview-css");
+        if (old) old.remove();
+        if (liveTimer) { clearTimeout(liveTimer); liveTimer = null; }
+        live.textContent = "👁️ Ver ao vivo";
+      };
+      live.addEventListener("click", () => {
+        if (document.getElementById("mgs-preview-css")) return stopLive();
+        let css = "";
+        actions.forEach((a) => {
+          if (a.type === "css" && a.css) css += a.css + "\n";
+          if (a.type === "patch" && a.selector && a.styles) {
+            css += a.selector + "{" + Object.entries(a.styles).map(([k, v]) => k.replace(/[A-Z]/g, (m) => "-" + m.toLowerCase()) + ":" + v + " !important").join(";") + "}\n";
+          }
+        });
+        if (!css.trim()) return appendAiMsg("bot", "Essa mudança não tem prévia ao vivo (só funciona pra CSS e estilos).");
+        css += "\n#mg-studio-fab{display:flex !important;opacity:1 !important;visibility:visible !important;pointer-events:auto !important}";
+        const st = document.createElement("style");
+        st.id = "mgs-preview-css";
+        st.textContent = css;
+        document.head.appendChild(st);
+        live.textContent = "⏹ Parar prévia";
+        setDrawerOpen(false, true);
+        liveTimer = setTimeout(stopLive, 25000);
+      });
+      ok.addEventListener("click", stopLive);
+      no.addEventListener("click", stopLive);
       row.appendChild(ok);
+      row.appendChild(live);
       row.appendChild(no);
       card.appendChild(row);
       box.appendChild(card);
@@ -1043,7 +1078,27 @@
         }
       }
 
-      let html = rawHtml;
+      const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
+      const okLink = (u) => (/^(https?:\/\/|mailto:|tel:|\/|#)/i.test(u) ? u : "");
+      const blockTpl = (kind, t, u) => {
+        const l = okLink(u);
+        if (kind === "promo") {
+          return `<div style="margin:12px;padding:16px;border-radius:16px;background:linear-gradient(135deg,#ff5500,#ff9900);color:#fff;text-align:center;font-family:system-ui,sans-serif;"><div style="font-size:12px;font-weight:800;letter-spacing:1px;opacity:.9;">🔥 PROMOÇÃO</div><div style="font-size:20px;font-weight:900;margin:4px 0;">${esc(t || "Oferta especial")}</div>${l ? `<a href="${esc(l)}" style="display:inline-block;margin-top:8px;padding:9px 16px;background:#fff;color:#ff5500;font-weight:800;border-radius:10px;text-decoration:none;">Ver agora →</a>` : ""}</div>`;
+        }
+        if (kind === "whatsapp") {
+          const n = String(u).replace(/\D/g, "");
+          const wa = /^https?:\/\//i.test(u) ? u : (n ? "https://wa.me/" + n : "#");
+          return `<div style="margin:12px 0;text-align:center;"><a href="${esc(wa)}" style="display:inline-flex;align-items:center;gap:8px;padding:12px 18px;background:#25d366;color:#fff;font-weight:800;border-radius:12px;text-decoration:none;font-family:system-ui,sans-serif;">💬 ${esc(t || "Chamar no WhatsApp")}</a></div>`;
+        }
+        if (kind === "aviso") {
+          return `<div style="margin:10px 12px;padding:11px 14px;border-radius:12px;background:#3b2a00;border:1px solid #fbbf24;color:#fde68a;font-family:system-ui,sans-serif;font-size:14px;">⚠️ ${esc(t || "Aviso importante")}${l ? ` <a href="${esc(l)}" style="color:#fbbf24;font-weight:800;">Saiba mais</a>` : ""}</div>`;
+        }
+        if (kind === "rodape") {
+          return `<div style="margin:18px 0 8px;padding:14px;text-align:center;color:#9ca3af;font-size:12px;font-family:system-ui,sans-serif;border-top:1px solid #2d3040;">${esc(t || "© lojinha FF")}${l ? ` · <a href="${esc(l)}" style="color:#9ca3af;">Contato</a>` : ""}</div>`;
+        }
+        return "";
+      };
+      let html = rawHtml || blockTpl(type, title, link);
       if (!html) {
         if (type === "image" && uploadedUrl) {
           html = `<div style="margin:12px 0;text-align:center;">${link ? `<a href="${link}">` : ""}<img src="${uploadedUrl}" style="max-width:100%;border-radius:12px;">${link ? `</a>` : ""}</div>`;
