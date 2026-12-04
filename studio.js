@@ -354,38 +354,78 @@ async function applyComplexAiPlan(parsed, currentStudio, currentApk) {
   const nextApk = sanitizeApkControl(currentApk);
   let apkChanged = false;
 
-  if (parsed.sitePatch && typeof parsed.sitePatch === "object") {
+  const isDestructiveCss = (css) => {
+    const s = String(css || "");
+    if (!s.trim()) return true;
+    // Bloqueia zerar tudo ou esconder icones/svg/img globalmente
+    if (/\*\s*\{[^}]*display\s*:\s*none/i.test(s)) return true;
+    if (/(svg|i|img|\.icon|\[class\*="icon"\])[^}]*\{[^}]*(display\s*:\s*none|opacity\s*:\s*0|visibility\s*:\s*hidden)/i.test(s)) return true;
+    return false;
+  };
+
+  const isDestructiveJs = (js) => {
+    const s = String(js || "");
+    if (!s.trim()) return true;
+    if (/location\.reload\s*\(|setInterval\s*\([^)]*reload|while\s*\(\s*true\s*\)/i.test(s)) return true;
+    return false;
+  };
+
+  if (parsed && parsed.sitePatch && typeof parsed.sitePatch === "object") {
     if (typeof parsed.sitePatch.appendCss === "string" && parsed.sitePatch.appendCss.trim()) {
-      nextStudio.globalCss = `${nextStudio.globalCss}\n${parsed.sitePatch.appendCss}`.trim();
-      studioChanged = true;
+      const cssToAdd = parsed.sitePatch.appendCss.trim();
+      if (!isDestructiveCss(cssToAdd)) {
+        nextStudio.globalCss = `${nextStudio.globalCss}\n/* ai-patch */\n${cssToAdd}`.trim();
+        studioChanged = true;
+      }
     }
-    if (typeof parsed.sitePatch.replaceCss === "string") {
-      nextStudio.globalCss = parsed.sitePatch.replaceCss;
-      studioChanged = true;
+    // Só aceita replaceCss se for não-vazio e não-destrutivo
+    if (typeof parsed.sitePatch.replaceCss === "string" && parsed.sitePatch.replaceCss.trim()) {
+      const cssToReplace = parsed.sitePatch.replaceCss.trim();
+      if (!isDestructiveCss(cssToReplace)) {
+        nextStudio.globalCss = cssToReplace;
+        studioChanged = true;
+      }
     }
     if (typeof parsed.sitePatch.appendJs === "string" && parsed.sitePatch.appendJs.trim()) {
-      nextStudio.globalJs = `${nextStudio.globalJs}\n${parsed.sitePatch.appendJs}`.trim();
-      studioChanged = true;
-    }
-    if (typeof parsed.sitePatch.replaceJs === "string") {
-      nextStudio.globalJs = parsed.sitePatch.replaceJs;
-      studioChanged = true;
-    }
-    if (parsed.sitePatch.pages && typeof parsed.sitePatch.pages === "object") {
-      for (const [pageKey, pageVal] of Object.entries(parsed.sitePatch.pages)) {
-        nextStudio.pages[pageKey] = {
-          ...(nextStudio.pages[pageKey] || {}),
-          ...(pageVal && typeof pageVal === "object" ? pageVal : {})
-        };
+      const jsToAdd = parsed.sitePatch.appendJs.trim();
+      if (!isDestructiveJs(jsToAdd)) {
+        nextStudio.globalJs = `${nextStudio.globalJs}\n/* ai-patch */\n${jsToAdd}`.trim();
+        studioChanged = true;
       }
-      studioChanged = true;
+    }
+    // Só aceita replaceJs se for não-vazio e não-destrutivo
+    if (typeof parsed.sitePatch.replaceJs === "string" && parsed.sitePatch.replaceJs.trim()) {
+      const jsToReplace = parsed.sitePatch.replaceJs.trim();
+      if (!isDestructiveJs(jsToReplace)) {
+        nextStudio.globalJs = jsToReplace;
+        studioChanged = true;
+      }
+    }
+    if (parsed.sitePatch.pages && typeof parsed.sitePatch.pages === "object" && !Array.isArray(parsed.sitePatch.pages)) {
+      for (const [pageKey, pageVal] of Object.entries(parsed.sitePatch.pages)) {
+        if (!pageVal || typeof pageVal !== "object") continue;
+        // Impede sobrescrever pageVal com objeto vazio apagando patches anteriores
+        const prevPage = nextStudio.pages[pageKey] && typeof nextStudio.pages[pageKey] === "object"
+          ? nextStudio.pages[pageKey]
+          : {};
+        const mergedPatches = {
+          ...(prevPage.patches && typeof prevPage.patches === "object" ? prevPage.patches : {}),
+          ...(pageVal.patches && typeof pageVal.patches === "object" ? pageVal.patches : {})
+        };
+        nextStudio.pages[pageKey] = {
+          ...prevPage,
+          ...pageVal,
+          patches: mergedPatches
+        };
+        studioChanged = true;
+      }
     }
   }
 
-  if (parsed.apkControl && typeof parsed.apkControl === "object") {
+  if (parsed && parsed.apkControl && typeof parsed.apkControl === "object") {
     const c = parsed.apkControl;
-    if (typeof c.targetUrl === "string") { nextApk.targetUrl = c.targetUrl.trim().slice(0, 500); apkChanged = true; }
-    if (typeof c.openExternalUrl === "string") { nextApk.openExternalUrl = c.openExternalUrl.trim().slice(0, 500); apkChanged = true; }
+    if (typeof c.targetUrl === "string" && c.targetUrl.trim()) { nextApk.targetUrl = c.targetUrl.trim().slice(0, 500); apkChanged = true; }
+    if (typeof c.openExternalUrl === "string" && c.openExternalUrl.trim()) { nextApk.openExternalUrl = c.openExternalUrl.trim().slice(0, 500); apkChanged = true; }
     if (typeof c.fullscreen === "boolean") { nextApk.fullscreen = c.fullscreen; apkChanged = true; }
     if (typeof c.orientation === "string") {
       const ori = c.orientation.toLowerCase();
@@ -395,17 +435,11 @@ async function applyComplexAiPlan(parsed, currentStudio, currentApk) {
       }
     }
     if (typeof c.allowZoom === "boolean") { nextApk.allowZoom = c.allowZoom; apkChanged = true; }
-    if (typeof c.appendInjectedCss === "string" && c.appendInjectedCss.trim()) {
-      nextApk.injectedCss = `${nextApk.injectedCss}\n${c.appendInjectedCss}`.trim().slice(0, 20000);
-      apkChanged = true;
-  }
-    }
-    if (typeof c.allowZoom === "boolean") { nextApk.allowZoom = c.allowZoom; apkChanged = true; }
-    if (typeof c.appendInjectedCss === "string" && c.appendInjectedCss.trim()) {
+    if (typeof c.appendInjectedCss === "string" && c.appendInjectedCss.trim() && !isDestructiveCss(c.appendInjectedCss)) {
       nextApk.injectedCss = `${nextApk.injectedCss}\n${c.appendInjectedCss}`.trim().slice(0, 20000);
       apkChanged = true;
     }
-    if (typeof c.appendInjectedJs === "string" && c.appendInjectedJs.trim()) {
+    if (typeof c.appendInjectedJs === "string" && c.appendInjectedJs.trim() && !isDestructiveJs(c.appendInjectedJs)) {
       nextApk.injectedJs = `${nextApk.injectedJs}\n${c.appendInjectedJs}`.trim().slice(0, 20000);
       apkChanged = true;
     }

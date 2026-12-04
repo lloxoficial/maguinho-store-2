@@ -645,12 +645,7 @@
         }
 
         if (data.fallback || !Array.isArray(data.actions)) {
-          const localRes = interpretNaturalPrompt(prompt);
-          if (localRes.actions.length > 0) {
-            runStudioActions(localRes.actions);
-            await persistState(localRes.reply);
-          }
-          appendAiMsg("bot", localRes.reply);
+          appendAiMsg("bot", data.reply || "A IA não retornou ações seguras; nada foi resetado.");
         } else {
           if (data.actions.length > 0) {
             runStudioActions(data.actions);
@@ -659,12 +654,7 @@
           appendAiMsg("bot", data.reply || "Feito!");
         }
       } catch (err) {
-        const localRes = interpretNaturalPrompt(prompt);
-        if (localRes.actions.length > 0) {
-          runStudioActions(localRes.actions);
-          await persistState(localRes.reply);
-        }
-        appendAiMsg("bot", localRes.reply);
+        appendAiMsg("bot", "Falha ao falar com a IA. Nenhuma alteração foi salva para evitar reset.");
       }
     });
 
