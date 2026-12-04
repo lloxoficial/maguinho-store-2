@@ -935,7 +935,7 @@
       const data = await res.json();
       if (data && data.state) {
         studioState = data.state;
-        applyAllCustomizations();
+        if (location.search.indexOf("safe=1") === -1) applyAllCustomizations();
       }
       if (data && data.canEdit) {
         canEdit = true;
