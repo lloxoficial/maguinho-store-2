@@ -550,7 +550,7 @@ Regras:
 - Para conversa normal ou dúvida sem alteração, deixe "actions": [] e omita "sitePatch"/"apkControl".
 Estado atual do site (resumo): ${JSON.stringify({ hasCss: Boolean(currentStudio?.globalCss), hasJs: Boolean(currentStudio?.globalJs), pagesCount: Object.keys(currentStudio?.pages || {}).length })}
 Estado atual do APK: ${JSON.stringify(currentApk).slice(0, 900)}
-Contexto adicional: ${JSON.stringify(contextInfo).slice(0, 1000)}`;
+Contexto adicional (siteMap = variáveis CSS e seletores REAIS do site; use esses nomes e não invente): ${JSON.stringify(contextInfo).slice(0, 4000)}`;
 
   const configured = process.env.GEMINI_MODEL || process.env.GEMINI_MODERATION_MODEL;
   const models = [

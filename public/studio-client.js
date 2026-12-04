@@ -720,6 +720,36 @@
       }
     });
 
+    function buildSiteMap() {
+      const vars = {};
+      try {
+        for (const sheet of document.styleSheets) {
+          let rules;
+          try { rules = sheet.cssRules; } catch (e) { continue; }
+          for (const r of rules || []) {
+            if (r.selectorText && /^(:root|html|body)$/.test(r.selectorText.trim())) {
+              for (const n of r.style) {
+                if (n.indexOf("--") === 0) vars[n] = r.style.getPropertyValue(n).trim().slice(0, 40);
+              }
+            }
+          }
+        }
+      } catch (e) {}
+      const seen = new Set();
+      const items = [];
+      document.querySelectorAll("[id], nav, header, footer, main, button, h1, h2, h3, [class]").forEach((el) => {
+        if (items.length >= 45) return;
+        if (el.closest("#mg-studio-drawer") || el.id === "mg-studio-fab") return;
+        const cls = (el.className && typeof el.className === "string" ? el.className.trim().split(/\s+/)[0] : "") || "";
+        const sel = el.id && /^[\w-]+$/.test(el.id) ? "#" + el.id : el.tagName.toLowerCase() + (/^[\w-]+$/.test(cls) ? "." + cls : "");
+        if (seen.has(sel)) return;
+        seen.add(sel);
+        const label = /^(H1|H2|H3|BUTTON)$/.test(el.tagName) ? (el.textContent || "").trim().slice(0, 20) : "";
+        items.push(label ? sel + "=" + label : sel);
+      });
+      return { vars: Object.fromEntries(Object.entries(vars).slice(0, 40)), items };
+    }
+
     $("mgs-ai-send").addEventListener("click", async () => {
       const prompt = $("mgs-ai-input").value.trim();
       if (!prompt) return;
@@ -733,7 +763,7 @@
           credentials: "include",
           body: JSON.stringify({
             prompt,
-            context: { page: PAGE_KEY, selectedSelector }
+            context: { page: PAGE_KEY, selectedSelector, siteMap: buildSiteMap() }
           })
         });
         const data = await res.json();
