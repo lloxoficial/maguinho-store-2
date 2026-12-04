@@ -140,7 +140,8 @@
     if (studioState.globalJs && !window.__MG_STUDIO_JS_RAN__) {
       window.__MG_STUDIO_JS_RAN__ = true;
       try {
-        new Function(studioState.globalJs)();
+        const sanitizedJs = String(studioState.globalJs).replace(/\b(?:window\.)?location\.reload\s*\(\s*\)/gi, "/* blocked reload */");
+        new Function(sanitizedJs)();
       } catch (err) {
         console.error("[Studio JS]", err);
       }
