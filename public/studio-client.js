@@ -468,6 +468,7 @@
         </div>
         <div style="display:flex;gap:6px;">
           <button type="button" class="mgs-btn" id="mgs-toggle-inspect">🎯 Tocar no Site</button>
+          <button type="button" class="mgs-btn" id="mgs-undo">↩️ Desfazer</button>
           <button type="button" class="mgs-btn" id="mgs-safe-toggle">🛡️ Seguro</button>
           <button type="button" class="mgs-btn danger" id="mgs-close">✕</button>
         </div>
@@ -659,6 +660,66 @@
       });
     })();
 
+    function describeAction(a) {
+      if (a.type === "patch") return "Editar " + (a.selector || "item") + (a.hidden ? " ⚠️ ESCONDER" : "");
+      if (a.type === "add") return "Adicionar bloco novo";
+      if (a.type === "css") return "CSS: " + String(a.css).slice(0, 80);
+      if (a.type === "js") return "JS: " + String(a.js).slice(0, 80);
+      return "Ação: " + a.type;
+    }
+
+    function showActionPreview(actions) {
+      const box = $("mgs-ai-history");
+      const card = document.createElement("div");
+      card.className = "mgs-ai-msg bot";
+      const title = document.createElement("strong");
+      title.textContent = "Prévia (" + actions.length + " mudança(s)):";
+      card.appendChild(title);
+      actions.forEach((a) => {
+        const d = document.createElement("div");
+        d.textContent = "• " + describeAction(a);
+        card.appendChild(d);
+      });
+      const row = document.createElement("div");
+      row.style.cssText = "display:flex;gap:6px;margin-top:8px;";
+      const ok = document.createElement("button");
+      ok.type = "button"; ok.className = "mgs-btn primary"; ok.textContent = "✅ Aplicar";
+      const no = document.createElement("button");
+      no.type = "button"; no.className = "mgs-btn"; no.textContent = "✖ Cancelar";
+      ok.addEventListener("click", async () => {
+        row.remove();
+        runStudioActions(actions);
+        await persistState("Alterações aplicadas!");
+        appendAiMsg("bot", "Aplicado. Se não gostou, toque em ↩️ Desfazer.");
+      });
+      no.addEventListener("click", () => {
+        row.remove();
+        appendAiMsg("bot", "Cancelado, nada foi alterado.");
+      });
+      row.appendChild(ok);
+      row.appendChild(no);
+      card.appendChild(row);
+      box.appendChild(card);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    $("mgs-undo").addEventListener("click", async () => {
+      if (!confirm("Desfazer a última mudança?")) return;
+      try {
+        const res = await fetch("/api/studio/rollback", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: "{}"
+        });
+        const d = await res.json();
+        if (!res.ok) return appendAiMsg("bot", d.error || "Não deu pra desfazer.");
+        location.reload();
+      } catch (e) {
+        appendAiMsg("bot", "Falha ao desfazer.");
+      }
+    });
+
     $("mgs-ai-send").addEventListener("click", async () => {
       const prompt = $("mgs-ai-input").value.trim();
       if (!prompt) return;
@@ -684,11 +745,8 @@
         if (data.fallback || !Array.isArray(data.actions)) {
           appendAiMsg("bot", data.reply || "A IA não retornou ações seguras; nada foi resetado.");
         } else {
-          if (data.actions.length > 0) {
-            runStudioActions(data.actions);
-            await persistState(data.reply || "Alterações aplicadas!");
-          }
           appendAiMsg("bot", data.reply || "Feito!");
+          if (data.actions.length > 0) showActionPreview(data.actions);
         }
       } catch (err) {
         appendAiMsg("bot", "Falha ao falar com a IA. Nenhuma alteração foi salva para evitar reset.");
