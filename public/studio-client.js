@@ -663,7 +663,7 @@
     function describeAction(a) {
       if (a.type === "patch") return "Editar " + (a.selector || "item") + (a.hidden ? " ⚠️ ESCONDER" : "");
       if (a.type === "add") return "Adicionar bloco novo";
-      if (a.type === "css") return "CSS: " + String(a.css).slice(0, 80);
+      if (a.type === "css") return (/(^|[\s,{])\*|\[class\*=|\[style\*=/.test(String(a.css)) ? "⚠️ REGRA AMPLA (pode afetar outros itens) " : "") + "CSS: " + String(a.css).slice(0, 120);
       if (a.type === "js") return "JS: " + String(a.js).slice(0, 80);
       return "Ação: " + a.type;
     }
@@ -720,6 +720,56 @@
       }
     });
 
+    function colorFamily(rgb) {
+      const m = String(rgb).match(/[\d.]+/g);
+      if (!m || m.length < 3) return null;
+      const r = Number(m[0]), g = Number(m[1]), b = Number(m[2]);
+      const al = m.length > 3 ? Number(m[3]) : 1;
+      if (al < 0.2) return null;
+      const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn, l = (mx + mn) / 510;
+      if (d < 25) return l > 0.85 ? "branco" : l < 0.15 ? "preto" : "cinza";
+      let h;
+      if (mx === r) h = ((g - b) / d) % 6; else if (mx === g) h = (b - r) / d + 2; else h = (r - g) / d + 4;
+      h = Math.round(h * 60); if (h < 0) h += 360;
+      if (h < 15 || h >= 345) return "vermelho";
+      if (h < 40) return "laranja";
+      if (h < 70) return "amarelo";
+      if (h < 165) return "verde";
+      if (h < 200) return "ciano";
+      if (h < 255) return "azul";
+      if (h < 290) return "roxo";
+      return "rosa";
+    }
+
+    function toHex(rgb) {
+      const m = String(rgb).match(/[\d.]+/g) || [];
+      return "#" + m.slice(0, 3).map((x) => Math.round(Number(x)).toString(16).padStart(2, "0")).join("");
+    }
+
+    function buildColorMap() {
+      const out = {};
+      let n = 0;
+      for (const el of document.querySelectorAll("body *")) {
+        if (++n > 1500) break;
+        if (el.closest("#mg-studio-drawer") || el.id === "mg-studio-fab") continue;
+        const cs = getComputedStyle(el);
+        const cls = el.className && typeof el.className === "string" ? el.className.trim().split(/\s+/)[0] : "";
+        const sel = el.id && /^[\w-]+$/.test(el.id) ? "#" + el.id : el.tagName.toLowerCase() + (/^[\w-]+$/.test(cls) ? "." + cls : "");
+        const props = [["background-color", "fundo"], ["color", "texto"], ["border-top-color", "borda"]];
+        for (const [prop, lab] of props) {
+          if (prop === "border-top-color" && parseFloat(cs.borderTopWidth) === 0) continue;
+          const val = cs.getPropertyValue(prop);
+          if (prop === "color" && el.parentElement && getComputedStyle(el.parentElement).color === val) continue;
+          const fam = colorFamily(val);
+          if (!fam || fam === "branco" || fam === "cinza") continue;
+          const list = (out[fam] = out[fam] || []);
+          const entry = sel + " " + lab + " " + toHex(val);
+          if (list.length < 10 && list.indexOf(entry) === -1) list.push(entry);
+        }
+      }
+      return out;
+    }
+
     function buildSiteMap() {
       const vars = {};
       try {
@@ -747,7 +797,7 @@
         const label = /^(H1|H2|H3|BUTTON)$/.test(el.tagName) ? (el.textContent || "").trim().slice(0, 20) : "";
         items.push(label ? sel + "=" + label : sel);
       });
-      return { vars: Object.fromEntries(Object.entries(vars).slice(0, 40)), items };
+      return { vars: Object.fromEntries(Object.entries(vars).slice(0, 40)), cores: buildColorMap(), items };
     }
 
     $("mgs-ai-send").addEventListener("click", async () => {

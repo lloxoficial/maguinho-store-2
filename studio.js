@@ -550,7 +550,8 @@ Regras:
 - Para conversa normal ou dúvida sem alteração, deixe "actions": [] e omita "sitePatch"/"apkControl".
 Estado atual do site (resumo): ${JSON.stringify({ hasCss: Boolean(currentStudio?.globalCss), hasJs: Boolean(currentStudio?.globalJs), pagesCount: Object.keys(currentStudio?.pages || {}).length })}
 Estado atual do APK: ${JSON.stringify(currentApk).slice(0, 900)}
-Contexto adicional (siteMap = variáveis CSS e seletores REAIS do site; use esses nomes e não invente): ${JSON.stringify(contextInfo).slice(0, 4000)}`;
+Contexto adicional (siteMap = variáveis CSS e seletores REAIS do site; use esses nomes e não invente): ${JSON.stringify(contextInfo).slice(0, 6000)}
+REGRAS DE PRECISÃO: 1) Em siteMap.cores estão os elementos que REALMENTE usam cada cor agora (fundo, texto, borda) e o hex de cada um. Para trocar uma cor, mude SOMENTE os elementos listados na família pedida, ou a variável CSS de siteMap.vars cujo valor é essa cor. 2) É proibido usar seletor genérico (*, body, [class*=...], [style*=...]) para trocar cor. 3) Se a cor pedida não aparecer em siteMap.cores nem em siteMap.vars, diga isso em reply e deixe actions vazio, sem inventar. 4) Nunca altere elementos de outra família de cor. 5) Faça a menor mudança possível e descreva em reply exatamente quais seletores vão mudar.`;
 
   const configured = process.env.GEMINI_MODEL || process.env.GEMINI_MODERATION_MODEL;
   const models = [
