@@ -496,6 +496,36 @@ async function applyComplexAiPlan(parsed, currentStudio, currentApk) {
   return { studioChanged, apkChanged, nextStudio, nextApk };
 }
 
+function getFullSiteMap(dir) {
+  const fs = require("fs");
+  const path = require("path");
+  const root = dir || path.join(__dirname, "public");
+  const strip = (h) => String(h).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 20);
+  const uniq = (a, n) => Array.from(new Set(a)).slice(0, n);
+  const vars = {};
+  const pages = [];
+  let files = [];
+  try { files = fs.readdirSync(root).filter((f) => /\.(html|css)$/i.test(f)).sort(); } catch (e) { return "indisponível"; }
+  for (const f of files) {
+    let src = "";
+    try { src = fs.readFileSync(path.join(root, f), "utf8"); } catch (e) { continue; }
+    let m;
+    const vre = /(--[\w-]+)\s*:\s*([^;}\n]{1,40})/g;
+    while ((m = vre.exec(src)) && Object.keys(vars).length < 40) vars[m[1]] = m[2].trim();
+    if (!/\.html$/i.test(f)) continue;
+    const body = src.replace(/<script[\s\S]*?<\/script>/gi, "").replace(/<style[\s\S]*?<\/style>/gi, "");
+    const ids = [], cls = [], tit = [];
+    const ire = /\sid="([\w-]+)"/g;
+    while ((m = ire.exec(body))) ids.push("#" + m[1]);
+    const cre = /\sclass="([^"]+)"/g;
+    while ((m = cre.exec(body))) m[1].trim().split(/\s+/).forEach((c) => { if (/^[\w-]+$/.test(c)) cls.push("." + c); });
+    const tre = /<(h1|h2|h3|button)[^>]*>([\s\S]*?)<\/\1>/gi;
+    while ((m = tre.exec(body))) { const t = strip(m[2]); if (t) tit.push(m[1].toLowerCase() + "=" + t); }
+    pages.push("/" + f + " ids:" + uniq(ids, 25).join(",") + " classes:" + uniq(cls, 25).join(",") + " textos:" + uniq(tit, 10).join("|"));
+  }
+  return (JSON.stringify({ variaveis: vars }) + "\n" + pages.join("\n")).slice(0, 5000);
+}
+
 async function queryGeminiAi(prompt, contextInfo, chatOnly) {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) throw new Error("GEMINI_API_KEY não definida");
@@ -551,6 +581,7 @@ Regras:
 Estado atual do site (resumo): ${JSON.stringify({ hasCss: Boolean(currentStudio?.globalCss), hasJs: Boolean(currentStudio?.globalJs), pagesCount: Object.keys(currentStudio?.pages || {}).length })}
 Estado atual do APK: ${JSON.stringify(currentApk).slice(0, 900)}
 Contexto adicional (siteMap = variáveis CSS e seletores REAIS do site; use esses nomes e não invente): ${JSON.stringify(contextInfo).slice(0, 6000)}
+MAPA COMPLETO DO SITE (todas as páginas: variáveis CSS, ids, classes e textos reais; use esses nomes): ${getFullSiteMap()}
 REGRAS DE PRECISÃO: 1) Em siteMap.cores estão os elementos que REALMENTE usam cada cor agora (fundo, texto, borda) e o hex de cada um. Para trocar uma cor, mude SOMENTE os elementos listados na família pedida, ou a variável CSS de siteMap.vars cujo valor é essa cor. 2) É proibido usar seletor genérico (*, body, [class*=...], [style*=...]) para trocar cor. 3) Se a cor pedida não aparecer em siteMap.cores nem em siteMap.vars, diga isso em reply e deixe actions vazio, sem inventar. 4) Nunca altere elementos de outra família de cor. 5) Faça a menor mudança possível e descreva em reply exatamente quais seletores vão mudar.
 6) Antes de responder: entenda o pedido, ache os alvos em siteMap e confirme que existem. Se o pedido for ambíguo, pergunte em reply e deixe actions vazio.
 7) Nunca esconda, remova ou desative: menu inferior, botão do Studio, login, chat, botões de compra e de publicar. Nunca use display:none, visibility ou opacity:0 neles.
