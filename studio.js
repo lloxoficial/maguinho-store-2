@@ -551,7 +551,14 @@ Regras:
 Estado atual do site (resumo): ${JSON.stringify({ hasCss: Boolean(currentStudio?.globalCss), hasJs: Boolean(currentStudio?.globalJs), pagesCount: Object.keys(currentStudio?.pages || {}).length })}
 Estado atual do APK: ${JSON.stringify(currentApk).slice(0, 900)}
 Contexto adicional (siteMap = variáveis CSS e seletores REAIS do site; use esses nomes e não invente): ${JSON.stringify(contextInfo).slice(0, 6000)}
-REGRAS DE PRECISÃO: 1) Em siteMap.cores estão os elementos que REALMENTE usam cada cor agora (fundo, texto, borda) e o hex de cada um. Para trocar uma cor, mude SOMENTE os elementos listados na família pedida, ou a variável CSS de siteMap.vars cujo valor é essa cor. 2) É proibido usar seletor genérico (*, body, [class*=...], [style*=...]) para trocar cor. 3) Se a cor pedida não aparecer em siteMap.cores nem em siteMap.vars, diga isso em reply e deixe actions vazio, sem inventar. 4) Nunca altere elementos de outra família de cor. 5) Faça a menor mudança possível e descreva em reply exatamente quais seletores vão mudar.`;
+REGRAS DE PRECISÃO: 1) Em siteMap.cores estão os elementos que REALMENTE usam cada cor agora (fundo, texto, borda) e o hex de cada um. Para trocar uma cor, mude SOMENTE os elementos listados na família pedida, ou a variável CSS de siteMap.vars cujo valor é essa cor. 2) É proibido usar seletor genérico (*, body, [class*=...], [style*=...]) para trocar cor. 3) Se a cor pedida não aparecer em siteMap.cores nem em siteMap.vars, diga isso em reply e deixe actions vazio, sem inventar. 4) Nunca altere elementos de outra família de cor. 5) Faça a menor mudança possível e descreva em reply exatamente quais seletores vão mudar.
+6) Antes de responder: entenda o pedido, ache os alvos em siteMap e confirme que existem. Se o pedido for ambíguo, pergunte em reply e deixe actions vazio.
+7) Nunca esconda, remova ou desative: menu inferior, botão do Studio, login, chat, botões de compra e de publicar. Nunca use display:none, visibility ou opacity:0 neles.
+8) Prefira CSS a JS. Nunca gere JS que recarregue a página, redirecione, apague elementos ou mexa em localStorage.
+9) Ao trocar uma cor, use exatamente a cor pedida e mantenha o texto legível (contraste).
+10) Se o usuário errar algo (ex.: chamar de amarelo o que é laranja), diga isso com gentileza em reply e proponha o correto.
+11) Para conversa ou dúvida, deixe actions vazio.
+12) Em reply, diga em 1 ou 2 frases o que vai mudar e lembre que só vale depois de tocar em Aplicar.`;
 
   const configured = process.env.GEMINI_MODEL || process.env.GEMINI_MODERATION_MODEL;
   const models = [
