@@ -161,7 +161,7 @@
       return false;
     }
     studioState = data.state;
-    applyAllCustomizations();
+        if (!isSafeMode()) applyAllCustomizations();
     showToast(toastMsg);
     return true;
   }
@@ -468,6 +468,7 @@
         </div>
         <div style="display:flex;gap:6px;">
           <button type="button" class="mgs-btn" id="mgs-toggle-inspect">🎯 Tocar no Site</button>
+          <button type="button" class="mgs-btn" id="mgs-safe-toggle">🛡️ Seguro</button>
           <button type="button" class="mgs-btn danger" id="mgs-close">✕</button>
         </div>
       </div>
@@ -646,6 +647,17 @@
       box.appendChild(div);
       box.scrollTop = box.scrollHeight;
     }
+
+    (function () {
+      const b = $("mgs-safe-toggle");
+      let on = false;
+      try { on = localStorage.getItem("mgs_safe") === "1"; } catch (e) {}
+      b.textContent = on ? "🛡️ Seguro: ON" : "🛡️ Seguro: OFF";
+      b.addEventListener("click", () => {
+        try { if (on) localStorage.removeItem("mgs_safe"); else localStorage.setItem("mgs_safe", "1"); } catch (e) {}
+        location.reload();
+      });
+    })();
 
     $("mgs-ai-send").addEventListener("click", async () => {
       const prompt = $("mgs-ai-input").value.trim();
@@ -946,6 +958,19 @@
       await persistState("Site resetado!");
       location.reload();
     });
+  }
+
+  function isSafeMode() {
+    try {
+      if (location.search.indexOf("safe=1") !== -1) return true;
+      if (localStorage.getItem("mgs_safe") === "1") return true;
+      const now = Date.now();
+      const t = JSON.parse(sessionStorage.getItem("mgs_loads") || "[]").filter((x) => now - x < 8000);
+      t.push(now);
+      sessionStorage.setItem("mgs_loads", JSON.stringify(t));
+      if (t.length >= 4) { localStorage.setItem("mgs_safe", "1"); return true; }
+    } catch (e) {}
+    return false;
   }
 
   async function init() {
