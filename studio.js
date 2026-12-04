@@ -354,19 +354,27 @@ async function applyComplexAiPlan(parsed, currentStudio, currentApk) {
   const nextApk = sanitizeApkControl(currentApk);
   let apkChanged = false;
 
+  const PROTECTED_RE = /(mg-studio|mgs-|nav|bottom|tabbar|footer|header|menu|login|entrar|senha|password|chat|input|textarea|form|submit|^html$|^body$)/i;
+  const HIDE_RE = /(display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?![.\d])|pointer-events\s*:\s*none|font-size\s*:\s*0(?![.\d])|height\s*:\s*0(?![.\d])|width\s*:\s*0(?![.\d])|left\s*:\s*-\d{3,}|top\s*:\s*-\d{3,}|scale\(\s*0\s*\))/i;
   const isDestructiveCss = (css) => {
     const s = String(css || "");
     if (!s.trim()) return true;
-    // Bloqueia zerar tudo ou esconder icones/svg/img globalmente
     if (/\*\s*\{[^}]*display\s*:\s*none/i.test(s)) return true;
     if (/(svg|i|img|\.icon|\[class\*="icon"\])[^}]*\{[^}]*(display\s*:\s*none|opacity\s*:\s*0|visibility\s*:\s*hidden)/i.test(s)) return true;
+    const rules = s.replace(/\/\*[\s\S]*?\*\//g, "").match(/[^{}]+\{[^{}]*\}/g) || [];
+    for (const rule of rules) {
+      const i = rule.indexOf("{");
+      const body = rule.slice(i + 1);
+      if (!HIDE_RE.test(body)) continue;
+      if (rule.slice(0, i).split(",").some((sel) => PROTECTED_RE.test(sel.trim()))) return true;
+    }
     return false;
   };
-
   const isDestructiveJs = (js) => {
     const s = String(js || "");
     if (!s.trim()) return true;
-    if (/location\.reload\s*\(|setInterval\s*\([^)]*reload|while\s*\(\s*true\s*\)/i.test(s)) return true;
+    if (/\blocation\s*\.\s*(reload|replace|assign)\s*\(|\blocation\s*(\.\s*href)?\s*=[^=]|setInterval\s*\([^)]*reload|while\s*\(\s*true\s*\)|for\s*\(\s*;\s*;\s*\)/i.test(s)) return true;
+    if (/(body|documentElement)\s*\.\s*(innerHTML|outerHTML)\s*=|document\.write\s*\(|(local|session)Storage\s*\.\s*clear|\.remove\s*\(\s*\)|removeChild\s*\(|replaceChildren\s*\(/i.test(s)) return true;
     return false;
   };
 
