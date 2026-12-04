@@ -339,6 +339,11 @@
   }
 
   function buildCreatorUI() {
+    ["mg-studio-ui-style", "mg-studio-fab", "mg-studio-drawer"].forEach((id) => {
+      const old = document.getElementById(id);
+      if (old && old.parentNode) old.parentNode.removeChild(old);
+    });
+
     const uiStyle = document.createElement("style");
     uiStyle.id = "mg-studio-ui-style";
     uiStyle.textContent = `
@@ -679,10 +684,17 @@
       }
     });
 
-    function setDrawerOpen(open) {
-      panelOpen = open;
-      drawer.classList.toggle("open", open);
-      if (open) {
+    let lastDrawerToggleAt = 0;
+    function setDrawerOpen(open, force = false) {
+      const now = Date.now();
+      const nextOpen = Boolean(open);
+      if (!force && nextOpen !== panelOpen && now - lastDrawerToggleAt < 180) {
+        return;
+      }
+      lastDrawerToggleAt = now;
+      panelOpen = nextOpen;
+      drawer.classList.toggle("open", nextOpen);
+      if (nextOpen) {
         $("mgs-global-css").value = studioState.globalCss || "";
         $("mgs-global-js").value = studioState.globalJs || "";
         renderManageList();
