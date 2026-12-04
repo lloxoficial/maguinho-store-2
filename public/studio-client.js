@@ -480,6 +480,8 @@
         <button type="button" class="mgs-tab" data-tab="add">➕ Adicionar Coisas</button>
         <button type="button" class="mgs-tab" data-tab="code">🧬 CSS / JS Livre</button>
         <button type="button" class="mgs-tab" data-tab="manage">🗂️ Gerenciar</button>
+        <button type="button" class="mgs-tab" data-tab="logs">📊 Logs</button>
+        <button type="button" class="mgs-tab" data-tab="alerts">🚨 Alertas</button>
       </div>
 
       <div id="mgs-pane-ai">
@@ -638,6 +640,14 @@
           <button type="button" class="mgs-btn danger" id="mgs-clear-page">🗑️ Limpar Página Atual</button>
           <button type="button" class="mgs-btn danger" id="mgs-clear-all">💥 Resetar Todo o Site</button>
         </div>
+      </div>
+      <div id="mgs-pane-logs" style="display:none;">
+        <div class="mgs-row"><button type="button" class="mgs-btn" id="mgs-logs-refresh">🔄 Atualizar</button></div>
+        <div id="mgs-logs-box" class="mgs-ai-log" style="max-height:260px;display:block;"></div>
+      </div>
+      <div id="mgs-pane-alerts" style="display:none;">
+        <div class="mgs-row"><button type="button" class="mgs-btn" id="mgs-alerts-refresh">🔄 Verificar agora</button></div>
+        <div id="mgs-alerts-box" class="mgs-ai-log" style="max-height:260px;display:block;"></div>
       </div>
     `;
     document.body.appendChild(drawer);
@@ -912,15 +922,103 @@
       setDrawerOpen(false);
     });
 
+    let ownerLogsCache = null, ownerLogsAt = 0;
+    async function fetchOwnerLogs() {
+      if (ownerLogsCache && Date.now() - ownerLogsAt < 20000) return ownerLogsCache;
+      const res = await fetch("/api/owner/logs", { credentials: "include" });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || "Sem acesso aos logs (só o dono).");
+      ownerLogsCache = d;
+      ownerLogsAt = Date.now();
+      return d;
+    }
+    const tmOf = (v) => { const n = Number(v); return (isNaN(n) ? new Date(v) : new Date(n)).getTime(); };
+    const fmtAt = (v) => { const t = tmOf(v); return isNaN(t) ? String(v || "") : new Date(t).toLocaleString("pt-BR"); };
+    function mkCell(tr, txt) {
+      const td = document.createElement("td");
+      td.textContent = String(txt == null ? "" : txt);
+      td.style.cssText = "padding:5px 6px;border-bottom:1px solid #2f2d57;font-size:11px;vertical-align:top;";
+      tr.appendChild(td);
+    }
+    async function loadLogs() {
+      const box = $("mgs-logs-box");
+      box.textContent = "Carregando...";
+      try {
+        const d = await fetchOwnerLogs();
+        const visits = Array.isArray(d.visits) ? d.visits : [];
+        const table = document.createElement("table");
+        table.style.cssText = "border-collapse:collapse;width:100%;color:#e9e5ff;";
+        const head = document.createElement("tr");
+        ["Quando", "IP", "Aparelho", "Sistema", "Navegador", "Página"].forEach((h) => {
+          const th = document.createElement("th");
+          th.textContent = h;
+          th.style.cssText = "text-align:left;padding:5px 6px;font-size:11px;color:#67e8f9;border-bottom:1px solid #3b3868;";
+          head.appendChild(th);
+        });
+        table.appendChild(head);
+        visits.slice(0, 60).forEach((v) => {
+          const tr = document.createElement("tr");
+          [fmtAt(v.at), v.ip, v.device, v.os, v.browser, v.path].forEach((x) => mkCell(tr, x));
+          table.appendChild(tr);
+        });
+        const wrap = document.createElement("div");
+        wrap.style.cssText = "overflow-x:auto;";
+        wrap.appendChild(table);
+        const info = document.createElement("div");
+        info.style.cssText = "font-size:12px;color:#a1a1aa;margin-bottom:6px;";
+        info.textContent = visits.length + " acessos recentes (mostrando até 60). Só você vê isso.";
+        box.textContent = "";
+        box.appendChild(info);
+        box.appendChild(wrap);
+      } catch (e) {
+        box.textContent = e.message;
+      }
+    }
+    async function loadAlerts() {
+      const box = $("mgs-alerts-box");
+      box.textContent = "Analisando...";
+      try {
+        const d = await fetchOwnerLogs();
+        const visits = Array.isArray(d.visits) ? d.visits : [];
+        const now = Date.now();
+        const alerts = [];
+        const byIp = {};
+        visits.forEach((v) => {
+          const t = tmOf(v.at);
+          if (!isNaN(t) && now - t < 600000) byIp[v.ip] = (byIp[v.ip] || 0) + 1;
+        });
+        Object.keys(byIp).forEach((ip) => {
+          if (byIp[ip] >= 30) alerts.push(["🔴", "IP " + ip + " fez " + byIp[ip] + " acessos nos últimos 10 min (possível robô)."]);
+        });
+        const adminIps = new Set(visits.filter((v) => /admin|logs|owner/i.test(String(v.path || ""))).map((v) => v.ip));
+        if (adminIps.size > 1) alerts.push(["🟠", adminIps.size + " IPs diferentes abriram páginas de admin/logs. Confere se foram todos você."]);
+        if (!alerts.length) alerts.push(["🟢", "Nada suspeito nos acessos recentes."]);
+        box.textContent = "";
+        alerts.forEach((a) => {
+          const div = document.createElement("div");
+          div.className = "mgs-ai-msg bot";
+          div.style.maxWidth = "100%";
+          div.textContent = a[0] + " " + a[1];
+          box.appendChild(div);
+        });
+      } catch (e) {
+        box.textContent = e.message;
+      }
+    }
+    $("mgs-logs-refresh").addEventListener("click", () => { ownerLogsCache = null; loadLogs(); });
+    $("mgs-alerts-refresh").addEventListener("click", () => { ownerLogsCache = null; loadAlerts(); });
+
     drawer.querySelectorAll(".mgs-tab").forEach((btn) => {
       btn.addEventListener("click", () => {
         drawer.querySelectorAll(".mgs-tab").forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
         const target = btn.dataset.tab;
-        ["ai", "edit", "add", "code", "manage"].forEach((t) => {
+        ["ai", "edit", "add", "code", "manage", "logs", "alerts"].forEach((t) => {
           $(`mgs-pane-${t}`).style.display = t === target ? "block" : "none";
         });
         if (target === "manage") renderManageList();
+        if (target === "logs") loadLogs();
+        if (target === "alerts") loadAlerts();
       });
     });
 
