@@ -78,6 +78,26 @@ async function saveApkControl(nextControl) {
   return { ...clean, updated_at: now };
 }
 
+const SERVE_BAD_JS = /\blocation\s*\.\s*(reload|replace|assign)\s*\(|\blocation\s*(\.\s*href)?\s*=[^=]|setInterval\s*\([^)]*reload|while\s*\(\s*true\s*\)|for\s*\(\s*;\s*;\s*\)|(body|documentElement)\s*\.\s*(innerHTML|outerHTML)\s*=|document\.write\s*\(/i;
+const SERVE_CRIT_RE = /(mg-studio|mgs-|^html$|^body$|^\*$)/i;
+const SERVE_HIDE_RE = /(display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?![.\d])|pointer-events\s*:\s*none|font-size\s*:\s*0(?![.\d])|height\s*:\s*0(?![.\d])|width\s*:\s*0(?![.\d])|left\s*:\s*-\d{3,}|top\s*:\s*-\d{3,}|scale\(\s*0\s*\))/i;
+
+function guardStudioState(state) {
+  const out = { ...(state || {}) };
+  const js = String(out.globalJs || "");
+  if (js && SERVE_BAD_JS.test(js)) out.globalJs = "";
+  const css = String(out.globalCss || "");
+  if (css) {
+    out.globalCss = css.replace(/[^{}]+\{[^{}]*\}/g, (rule) => {
+      const i = rule.indexOf("{");
+      if (!SERVE_HIDE_RE.test(rule.slice(i + 1))) return rule;
+      const bad = rule.slice(0, i).split(",").some((sel) => SERVE_CRIT_RE.test(sel.trim()));
+      return bad ? "" : rule;
+    });
+  }
+  return out;
+}
+
 async function getStudioState() {
   const row = await db.prepare("SELECT payload, updated_at FROM site_studio_state WHERE id = 1").get();
   if (!row) return { ...DEFAULT_STATE, updated_at: null };
@@ -253,7 +273,7 @@ router.post("/apk/control", requireCreator, async (req, res, next) => {
 
 router.get("/studio/state", async (req, res, next) => {
   try {
-    const state = await getStudioState();
+    const state = guardStudioState(await getStudioState());
     const canEdit = isCreatorAccount(req.user);
     res.json({ state, canEdit });
   } catch (e) {
@@ -264,7 +284,7 @@ router.get("/studio/state", async (req, res, next) => {
 router.post("/studio/save", requireCreator, async (req, res, next) => {
   try {
     const body = req.body || {};
-    const saved = await saveStudioState(body.state || body, body.note || "manual-save");
+    const saved = await saveStudioState(guardStudioState(body.state || body), body.note || "manual-save");
     res.json({ ok: true, state: saved });
   } catch (e) {
     next(e);
