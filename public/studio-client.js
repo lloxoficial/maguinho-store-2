@@ -424,6 +424,25 @@
       .mgs-ai-msg { margin-bottom: 8px; line-height: 1.4; }
       .mgs-ai-msg.me { color: #93c5fd; }
       .mgs-ai-msg.bot { color: #86efac; }
+      /* mgs-theme-v2 */
+      #mg-studio-fab { background: linear-gradient(135deg, #7c3aed, #06b6d4); box-shadow: 0 10px 28px rgba(124,58,237,0.5); }
+      #mg-studio-drawer {
+        background: linear-gradient(180deg, #14122b, #0d0e18);
+        border-top: 2px solid #7c3aed;
+        box-shadow: 0 -14px 40px rgba(0,0,0,0.75), 0 -2px 26px rgba(124,58,237,0.35);
+      }
+      #mg-studio-drawer strong { color: #c4b5fd !important; }
+      .mgs-tab { background: #1a1930; border-color: #3b3868; color: #c9c7e8; }
+      .mgs-tab.active { background: linear-gradient(135deg, #7c3aed, #06b6d4); border-color: transparent; color: #fff; }
+      .mgs-btn { background: #23223f; border-color: #3b3868; }
+      .mgs-btn.primary { background: linear-gradient(135deg, #7c3aed, #06b6d4); border-color: transparent; }
+      .mgs-input, .mgs-textarea, .mgs-select { background: #15142a; border-color: #3b3868; }
+      .mgs-input:focus, .mgs-textarea:focus, .mgs-select:focus { outline: none; border-color: #06b6d4; box-shadow: 0 0 0 3px rgba(6,182,212,0.2); }
+      .mgs-badge { background: #1f1d3a; color: #67e8f9; }
+      .mgs-ai-log { background: #0f0f1d; border-color: #2f2d57; display: flex; flex-direction: column; }
+      .mgs-ai-msg { max-width: 88%; padding: 8px 11px; border-radius: 14px; }
+      .mgs-ai-msg.me { align-self: flex-end; background: #1e3a5f; color: #dbeafe; border-bottom-right-radius: 4px; }
+      .mgs-ai-msg.bot { align-self: flex-start; background: #1f1b3d; color: #e9e5ff; border: 1px solid #3b3868; border-bottom-left-radius: 4px; }
     `;
     document.head.appendChild(uiStyle);
 
@@ -444,7 +463,7 @@
     drawer.innerHTML = `
       <div class="mgs-row" style="justify-content:space-between;">
         <div style="display:flex;align-items:center;gap:8px;">
-          <strong style="font-size:15px;color:#ff8c24;">⚡ Studio MAGUINHO CHEATS</strong>
+          <strong style="font-size:15px;color:#ff8c24;">✨ Studio MAGUINHO CHEATS</strong>
           <span class="mgs-badge">${PAGE_KEY}</span>
         </div>
         <div style="display:flex;gap:6px;">
@@ -454,7 +473,7 @@
       </div>
 
       <div class="mgs-tabs">
-        <button type="button" class="mgs-tab active" data-tab="ai">🤖 IA Criadora</button>
+        <button type="button" class="mgs-tab active" data-tab="ai">✨ IA Criadora</button>
         <button type="button" class="mgs-tab" data-tab="edit">✏️ Editar Item</button>
         <button type="button" class="mgs-tab" data-tab="add">➕ Adicionar Coisas</button>
         <button type="button" class="mgs-tab" data-tab="code">🧬 CSS / JS Livre</button>
@@ -470,7 +489,7 @@
           <input type="text" class="mgs-input" id="mgs-ai-input" placeholder="Ex: muda o texto para LOJINHA FF VIP, cor laranja, cria um botão...">
         </div>
         <div class="mgs-row">
-          <button type="button" class="mgs-btn primary" id="mgs-ai-send">⚡ Executar na IA</button>
+          <button type="button" class="mgs-btn primary" id="mgs-ai-send">✨ Executar na IA</button>
           <button type="button" class="mgs-btn" id="mgs-ai-mod">🛡️ Ver Moderação</button>
         </div>
       </div>
